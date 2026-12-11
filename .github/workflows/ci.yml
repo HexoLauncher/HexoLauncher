@@ -16,6 +16,7 @@ jobs:
   frontend:
     # Pinned: Playwright 1.59 cannot install browser deps on ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -25,7 +26,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          # Pinned to 24 (matches local dev): Playwright 1.59 hangs unpacking Chromium on newer Node.
+          node-version: 24
           cache: pnpm
 
       - name: Install dependencies
@@ -35,6 +37,7 @@ jobs:
         run: pnpm check
 
       - name: Install Playwright Chromium for Vitest browser tests
+        timeout-minutes: 8
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Unit tests
