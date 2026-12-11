@@ -1,0 +1,41 @@
+/*
+ * Maps mc-replay-editor's --mcr-* semantic tokens onto HexoLauncher's live
+ * --color-* / --radius-* theme tokens (automatically following dark/light mode
+ * and custom accent color updates from src/lib/theme.ts).
+ */
+.mcr-editor {
+	color-scheme: var(--app-color-scheme, dark);
+	--mcr-background: var(--color-window);
+	--mcr-foreground: var(--color-ink);
+	--mcr-card: var(--color-card);
+	--mcr-card-foreground: var(--color-ink);
+	--mcr-popover: var(--color-raised);
+	--mcr-popover-foreground: var(--color-ink);
+	--mcr-surface-row: var(--color-row);
+	--mcr-muted: var(--color-group);
+	--mcr-muted-foreground: var(--color-muted);
+	--mcr-faint: var(--color-faint);
+	--mcr-input: var(--color-input-off);
+
+	--mcr-secondary: var(--color-btn);
+	--mcr-secondary-hover: var(--color-btn-hi);
+	--mcr-secondary-active: var(--color-btn-lo);
+	--mcr-secondary-foreground: var(--color-ink);
+	--mcr-accent: var(--color-btn-hi);
+	--mcr-accent-foreground: var(--color-ink);
+
+	--mcr-border: var(--color-line);
+	--mcr-border-strong: var(--color-line-hi);
+
+	--mcr-primary: var(--color-brand);
+	--mcr-primary-hover: var(--color-brand-hi);
+	--mcr-primary-active: var(--color-brand-lo);
+	--mcr-primary-soft: var(--color-brand-soft);
+	--mcr-primary-foreground: var(--color-brand-ink);
+	--mcr-ring: var(--color-brand-line);
+
+	--mcr-destructive: var(--color-danger);
+	--mcr-destructive-foreground: var(--color-danger-ink);
+	--mcr-warning: var(--color-warn);
+	--mcr-radius: var(--radius-md);
+}

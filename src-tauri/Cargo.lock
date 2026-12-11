@@ -89,6 +89,7 @@ dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",
  "hexomc-lib",
+ "mc-replay-lib",
  "mcmap-util",
  "open",
  "reqwest 0.12.28",
@@ -2549,6 +2550,18 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
+]
+
+[[package]]
+name = "mc-replay-lib"
+version = "0.3.0"
+source = "git+https://github.com/HexoLauncher/mc-replay-lib?tag=v0.3.0#4cf56061d7ae26182f8c10b5ce08c0ece735861c"
+dependencies = [
+ "indexmap 2.14.0",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "zip 2.4.2",
 ]
 
 [[package]]

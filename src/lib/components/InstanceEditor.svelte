@@ -11,6 +11,7 @@
 	import ModpackUpdateDialog from './ModpackUpdateDialog.svelte';
 	import ModDependencyDialog from './ModDependencyDialog.svelte';
 	import ManualDownloadList from './ManualDownloadList.svelte';
+	import InstanceReplays from './InstanceReplays.svelte';
 	import * as api from '$lib/api';
 	import type {
 		ContentKind,
@@ -59,6 +60,7 @@
 		{ id: 'worlds', label: m.editor_page_worlds(), icon: 'globe' },
 		{ id: 'servers', label: m.editor_page_servers(), icon: 'server' },
 		{ id: 'screenshots', label: m.editor_page_screenshots(), icon: 'image' },
+		{ id: 'replays', label: m.editor_page_replays(), icon: 'video' },
 		{ id: 'backups', label: m.editor_page_backups(), icon: 'archive' },
 		{ id: 'notes', label: m.editor_page_notes(), icon: 'notes' },
 		{ id: 'logs', label: m.editor_page_logs(), icon: 'list' },
@@ -1427,6 +1429,8 @@
 							{ label: m.common_open_folder(), action: () => openFolder('screenshots') }
 						])}
 					</div>
+				{:else if page === 'replays'}
+					<InstanceReplays {baseDir} instanceId={instance.id} />
 
 				{:else if page === 'notes'}
 					<Textarea class="min-h-0 flex-1 p-2.5" bind:value={form.notes} placeholder={m.editor_notes_placeholder()} aria-label={m.editor_notes_aria()} />

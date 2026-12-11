@@ -14,6 +14,7 @@
 	import Switch from '$lib/ui/Switch.svelte';
 	import Dialog from '$lib/ui/Dialog.svelte';
 	import PlayerHead from '$lib/PlayerHead.svelte';
+	import ReplayPreviewSettings from './ReplayPreviewSettings.svelte';
 	import WardrobeDialog from './WardrobeDialog.svelte';
 	import * as api from '$lib/api';
 	import type {
@@ -69,6 +70,7 @@
 		{ id: 'java', label: 'Java', icon: 'coffee' },
 		{ id: 'commands', label: m.settings_page_commands(), icon: 'terminal' },
 		{ id: 'blueprints', label: m.settings_page_blueprints(), icon: 'blocks' },
+		{ id: 'replay-preview', label: m.settings_page_replay_preview(), icon: 'video' },
 		{ id: 'accounts', label: m.settings_page_accounts(), icon: 'user' },
 		{ id: 'apis', label: m.settings_page_apis(), icon: 'key' }
 	];
@@ -768,6 +770,13 @@
 					</div>
 				{/if}
 			</Group>
+
+		{:else if page === 'replay-preview'}
+			<ReplayPreviewSettings
+				replayPreview={config.replayPreview}
+				{save}
+				{report}
+			/>
 
 		{:else if page === 'accounts'}
 			<div class="flex min-h-0 flex-1 gap-2.25">

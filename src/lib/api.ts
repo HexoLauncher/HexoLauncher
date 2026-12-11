@@ -70,6 +70,22 @@ export interface SchematicsConfig {
 	sync: boolean;
 }
 
+export type ReplayPreviewMode = 'auto' | 'manual';
+
+export interface ManualPreviewClient {
+	backend: string;
+	minecraft: string;
+	protocol: number | null;
+	instance: string;
+	address: string;
+}
+
+export interface ReplayPreviewConfig {
+	mode: ReplayPreviewMode;
+	idleTimeoutMinutes: number;
+	manualClients: ManualPreviewClient[];
+}
+
 export interface LauncherConfig {
 	formatVersion: number;
 
@@ -82,6 +98,7 @@ export interface LauncherConfig {
 	api: ApiConfig;
 	schematics: SchematicsConfig;
 	download: DownloadConfig;
+	replayPreview: ReplayPreviewConfig;
 	onboarded: boolean;
 }
 
@@ -812,7 +829,6 @@ export const stopInstance = (instanceName: string) =>
 	invoke<boolean>('stop_instance', { instanceName });
 
 export const runningInstances = () => invoke<RunningGame[]>('running_instances');
-
 
 export const gameLog = (instanceName: string) =>
 	invoke<GameLogLine[]>('game_log', { instanceName });
@@ -1639,3 +1655,105 @@ export const deleteBackup = (baseDir: string, instanceName: string, fileName: st
 
 export const restoreBackup = (baseDir: string, instanceName: string, fileName: string) =>
 	invoke<string>('restore_backup', { baseDir, instanceName, fileName });
+
+export type ReplayKind = 'flashback' | 'replaymod';
+
+export interface ReplayEntry {
+	name: string;
+	path: string;
+	kind: ReplayKind;
+	size: number;
+	modified: number;
+}
+
+export const replayEditorPort = () => invoke<number>('replay_editor_port');
+
+export const listInstanceReplays = (baseDir: string, instanceName: string) =>
+	invoke<ReplayEntry[]>('list_instance_replays', { baseDir, instanceName });
+
+export const emitReplayEditorOpen = (path: string) =>
+	emit('nolauncher://replay-editor-open', { path });
+
+export const onReplayEditorOpen = (handler: (payload: { path: string }) => void) =>
+	listen<{ path: string }>('nolauncher://replay-editor-open', (event) => handler(event.payload));
+
+export interface PreviewSpecInfo {
+	id: string;
+	backend: string;
+	mcVersion: string;
+	protocol: number;
+	fabricLoader: string;
+	javaVersion: number;
+	displayName: string;
+	estimatedDownloadMb: number;
+	installed: boolean;
+	running: boolean;
+	diskSizeBytes: number;
+}
+
+export type ReplayPreviewPhase =
+	| { kind: 'idle' }
+	| {
+			kind: 'installRequired';
+			specId: string;
+			backend: string;
+			mcVersion: string;
+			displayName: string;
+			estimatedDownloadMb: number;
+	  }
+	| {
+			kind: 'installing';
+			specId: string;
+			done: number;
+			total: number;
+			message: string;
+	  }
+	| {
+			kind: 'starting';
+			specId: string;
+			message: string;
+	  }
+	| {
+			kind: 'ready';
+			specId: string;
+			address: string;
+			port: number;
+	  }
+	| {
+			kind: 'unsupported';
+			backend: string;
+			minecraft: string | null;
+			reason: string;
+	  }
+	| {
+			kind: 'error';
+			specId: string | null;
+			message: string;
+			logTail: string[];
+	  };
+
+export interface ReplayPreviewStatusDto {
+	mode: ReplayPreviewMode;
+	idleTimeoutMinutes: number;
+	phase: ReplayPreviewPhase;
+	activeSpecId: string | null;
+	specs: PreviewSpecInfo[];
+}
+
+export const replayPreviewStatus = () => invoke<ReplayPreviewStatusDto>('replay_preview_status');
+
+export const replayPreviewInstall = (specId: string) =>
+	invoke<void>('replay_preview_install', { specId });
+
+export const replayPreviewStart = (specId: string) =>
+	invoke<void>('replay_preview_start', { specId });
+
+export const replayPreviewStop = () => invoke<void>('replay_preview_stop');
+
+export const replayPreviewRemove = (specId: string) =>
+	invoke<void>('replay_preview_remove', { specId });
+
+export const onReplayPreviewState = (handler: (phase: ReplayPreviewPhase) => void) =>
+	listen<ReplayPreviewPhase>('nolauncher://replay-preview-state', (event) =>
+		handler(event.payload)
+	);

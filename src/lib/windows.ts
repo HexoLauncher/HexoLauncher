@@ -1,11 +1,15 @@
 import { m } from '$lib/paraglide/messages.js';
+import { emitReplayEditorOpen } from '$lib/api';
 
 export type WindowSpec = {
 	path: string;
 	title: string;
 	width: number;
 	height: number;
+	label?: string;
 };
+
+export const REPLAY_EDITOR_LABEL = 'replay-editor';
 
 export const windowSpecs = {
 	instance: (id: string, name: string): WindowSpec => ({
@@ -60,6 +64,13 @@ export const windowSpecs = {
 		title: m.window_about(),
 		width: 460,
 		height: 400
+	}),
+	replayEditor: (recordingPath?: string): WindowSpec => ({
+		path: recordingPath ? `/replay-editor?ref=${encodeRef(recordingPath)}` : '/replay-editor',
+		title: m.window_replay_editor(),
+		width: 1440,
+		height: 900,
+		label: REPLAY_EDITOR_LABEL
 	})
 };
 
@@ -80,8 +91,9 @@ function inTauri() {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-function labelFor(path: string) {
-	return path.replace(/[^a-zA-Z0-9\-/:_]/g, '_');
+export function labelFor(path: string) {
+	const clean = path.split('?')[0];
+	return clean.replace(/[^a-zA-Z0-9\-/:_]/g, '_');
 }
 
 export function windowUrl(path: string, href = window.location.href) {
@@ -93,7 +105,7 @@ export function windowUrl(path: string, href = window.location.href) {
 
 export async function openAppWindow(spec: WindowSpec) {
 	const url = windowUrl(spec.path);
-	const label = labelFor(spec.path);
+	const label = spec.label ?? labelFor(spec.path);
 
 	if (inTauri()) {
 		const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
@@ -118,6 +130,21 @@ export async function openAppWindow(spec: WindowSpec) {
 	}
 
 	window.open(url, label, `popup=yes,width=${spec.width},height=${spec.height}`);
+}
+
+export async function openReplayEditor(recordingPath: string) {
+	const spec = windowSpecs.replayEditor(recordingPath);
+	if (inTauri()) {
+		const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+		const existing = await WebviewWindow.getByLabel(REPLAY_EDITOR_LABEL);
+		if (existing) {
+			await existing.unminimize();
+			await existing.setFocus();
+			await emitReplayEditorOpen(recordingPath);
+			return;
+		}
+	}
+	await openAppWindow(spec);
 }
 
 export async function closeSelf() {

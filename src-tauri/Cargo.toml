@@ -43,6 +43,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"
 mcmap-util = "0.1.0"
+mc-replay-lib = { git = "https://github.com/HexoLauncher/mc-replay-lib", tag = "v0.3.0" }
 
 
 [features]
@@ -52,4 +53,28 @@ mcmap-util = "0.1.0"
 custom-protocol = ["tauri/custom-protocol"]
 
 [profile.dev.package.mcmap-util]
+opt-level = 3
+
+[profile.dev.package.mc-replay-lib]
+opt-level = 3
+
+[profile.dev.package.zip]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.indexmap]
+opt-level = 3
+
+[profile.dev.package.hashbrown]
 opt-level = 3

@@ -71,6 +71,7 @@ import LuTerminal from '~icons/lucide/terminal';
 import LuTrash2 from '~icons/lucide/trash-2';
 import LuUpload from '~icons/lucide/upload';
 import LuUser from '~icons/lucide/user';
+import LuVideo from '~icons/lucide/video';
 import LuWrench from '~icons/lucide/wrench';
 import LuX from '~icons/lucide/x';
 import LuSparkles from '~icons/lucide/sparkles';
@@ -124,6 +125,7 @@ export const ICONS: Record<string, Component> = {
 	key: LuKey,
 	palette: LuPalette,
 	user: LuUser,
+	video: LuVideo,
 	shirt: LuShirt,
 	clock: LuClock,
 	rss: LuRss,

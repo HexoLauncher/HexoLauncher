@@ -1,0 +1,8 @@
+# Local-development override for mc-replay-lib.
+#
+# Copy this file to `src-tauri/.cargo/config.toml` (which is gitignored) and
+# uncomment the line below to compile against a sibling checkout at
+# `../mc-replay-lib` (relative to the repo root, `../../mc-replay-lib` from
+# `src-tauri/`) without rewriting `src-tauri/Cargo.lock`.
+#
+# paths = ["../../mc-replay-lib"]

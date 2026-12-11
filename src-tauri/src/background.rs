@@ -166,6 +166,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             enter(app);
         }
         WindowEvent::Destroyed if window.label() != MAIN => {
+            if window.label() == crate::replay_preview::REPLAY_EDITOR_WINDOW_LABEL {
+                crate::replay_preview::on_editor_window_destroyed(app);
+            }
             quit_if_idle(app, Some(window.label()));
         }
         _ => {}
@@ -179,6 +182,10 @@ pub fn on_run_event(app: &AppHandle, event: RunEvent) {
         } if has_running(app) => {
             api.prevent_exit();
             enter(app);
+        }
+        RunEvent::Exit => {
+            crate::replay_preview::shutdown(app);
+            crate::commands::replay::stop_replay_editor(app);
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_main(app),
