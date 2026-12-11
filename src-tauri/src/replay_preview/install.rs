@@ -7,11 +7,9 @@ use hexomc_lib::{
     Browser, DownloadTask, FabricInstaller, InstanceConfig, ModLoader, Platform, ProgressFn,
     ProjectKind, VersionFilter,
 };
-use tauri::path::BaseDirectory;
-use tauri::{AppHandle, Manager};
 
 use super::fsutil::{fs_error, retry_on_denied};
-use super::spec::{ModSpec, PreviewSpec, PREVIEW_INSTANCE_GROUP};
+use super::spec::{bridge_download_url, ModSpec, PreviewSpec, PREVIEW_INSTANCE_GROUP};
 use crate::commands::java::{invalidate_java_scan, resolve_instance_java};
 use crate::commands::{instance_dir, minecraft_dir, validate_file_name, LoaderKind};
 use crate::error::{CmdError, CmdResult};
@@ -112,7 +110,7 @@ fn remove_stale_fabric_api(mods_dir: &Path, keep: &str) -> CmdResult<()> {
     Ok(())
 }
 
-/// Path-based check: true when the mods dir lacks the exact bundled bridge jar, or holds any
+/// Path-based check: true when the mods dir lacks the exact pinned bridge jar, or holds any
 /// other bridge jar.
 fn bridge_is_outdated_in(mods_dir: &Path, spec: &PreviewSpec) -> bool {
     let jars = bridge_jars_in(mods_dir);
@@ -125,7 +123,7 @@ fn bridge_is_outdated_in(mods_dir: &Path, spec: &PreviewSpec) -> bool {
     }
 }
 
-/// True when the installed instance's bridge jar differs from the bundled one.
+/// True when the installed instance's bridge jar differs from the pinned release jar.
 pub fn is_bridge_outdated(base_dir: &Path, spec: &PreviewSpec) -> bool {
     match minecraft_dir(base_dir, spec.id) {
         Ok(mc_dir) => bridge_is_outdated_in(&mc_dir.join("mods"), spec),
@@ -135,7 +133,7 @@ pub fn is_bridge_outdated(base_dir: &Path, spec: &PreviewSpec) -> bool {
 
 /// Path-based core of [`ensure_bridge_current`]. Returns `Ok(true)` when the jar was replaced.
 /// Must only be called while the instance's Java process is not running.
-fn ensure_bridge_in_dir(mods_dir: &Path, bundled: &Path, spec: &PreviewSpec) -> CmdResult<bool> {
+fn ensure_bridge_in_dir(mods_dir: &Path, source: &Path, spec: &PreviewSpec) -> CmdResult<bool> {
     if !bridge_is_outdated_in(mods_dir, spec) {
         return Ok(false);
     }
@@ -145,7 +143,7 @@ fn ensure_bridge_in_dir(mods_dir: &Path, bundled: &Path, spec: &PreviewSpec) -> 
             .map_err(|e| fs_error("移除舊版預覽橋接模組", &old, &e))?;
     }
     let dst = mods_dir.join(spec.bridge_jar);
-    retry_on_denied(|| std::fs::copy(bundled, &dst).map(|_| ()))
+    retry_on_denied(|| std::fs::copy(source, &dst).map(|_| ()))
         .map_err(|e| fs_error("複製預覽橋接模組", &dst, &e))?;
     let copied_hash = sha256_file(&dst)?;
     if !copied_hash.eq_ignore_ascii_case(spec.bridge_sha256) {
@@ -158,16 +156,16 @@ fn ensure_bridge_in_dir(mods_dir: &Path, bundled: &Path, spec: &PreviewSpec) -> 
     Ok(true)
 }
 
-/// Brings the instance's bridge jar up to the bundled version (removing any old-named bridge
-/// jars) without touching the rest of the install. Call right before launch, after any previous
-/// preview process has been stopped.
-pub fn ensure_bridge_current(app: &AppHandle, base_dir: &Path, spec: &PreviewSpec) -> CmdResult<bool> {
+/// Brings the instance's bridge jar up to the pinned release version (removing any old-named
+/// bridge jars) without touching the rest of the install. Call right before launch, after any
+/// previous preview process has been stopped.
+pub async fn ensure_bridge_current(base_dir: &Path, spec: &PreviewSpec) -> CmdResult<bool> {
     let mods_dir = minecraft_dir(base_dir, spec.id)?.join("mods");
     if !bridge_is_outdated_in(&mods_dir, spec) {
         return Ok(false);
     }
-    let bundled = resolve_bridge_resource(app, spec)?;
-    ensure_bridge_in_dir(&mods_dir, &bundled, spec)
+    let cached = fetch_bridge_jar(base_dir, spec).await?;
+    ensure_bridge_in_dir(&mods_dir, &cached, spec)
 }
 
 /// Returns total disk usage of a managed preview instance directory (excluding shared assets/libraries).
@@ -181,34 +179,99 @@ pub fn installed_disk_size(base_dir: &Path, spec: &PreviewSpec) -> u64 {
     dir_size(&dir)
 }
 
-/// Resolves the bundled bridge jar for `spec` from Tauri resources (falling back to
-/// `CARGO_MANIFEST_DIR/resources/replay-bridge` in dev/test builds) and verifies its SHA-256.
-pub fn resolve_bridge_resource(app: &AppHandle, spec: &PreviewSpec) -> CmdResult<PathBuf> {
-    let rel = format!("resources/replay-bridge/{}", spec.bridge_jar);
-    let mut candidates = Vec::new();
-    if let Ok(path) = app.path().resolve(&rel, BaseDirectory::Resource) {
-        candidates.push(path);
+/// Cache path for a downloaded bridge jar under `<base_dir>/cache/replay-bridge/<filename>`.
+pub fn bridge_cache_path(base_dir: &Path, spec: &PreviewSpec) -> PathBuf {
+    base_dir
+        .join("cache")
+        .join("replay-bridge")
+        .join(spec.bridge_jar)
+}
+
+async fn fetch_bridge_jar_with<F, Fut>(
+    base_dir: &Path,
+    spec: &PreviewSpec,
+    downloader: F,
+) -> CmdResult<PathBuf>
+where
+    F: FnOnce(String, PathBuf, String) -> Fut,
+    Fut: std::future::Future<Output = CmdResult<()>>,
+{
+    let cache_path = bridge_cache_path(base_dir, spec);
+    if cache_path.is_file() {
+        if let Ok(hash) = sha256_file(&cache_path) {
+            if hash.eq_ignore_ascii_case(spec.bridge_sha256) {
+                return Ok(cache_path);
+            }
+        }
     }
-    candidates.push(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("resources")
-            .join("replay-bridge")
-            .join(spec.bridge_jar),
-    );
-    let found = candidates
-        .into_iter()
-        .find(|p| p.is_file())
-        .ok_or_else(|| {
-            CmdError::launcher(format!("找不到內建預覽橋接模組：{}", spec.bridge_jar))
-        })?;
-    let actual = sha256_file(&found)?;
+
+    let cache_dir = cache_path.parent().ok_or_else(|| {
+        CmdError::launcher(format!("無效的預覽橋接快取路徑：{}", cache_path.display()))
+    })?;
+    tokio::fs::create_dir_all(cache_dir)
+        .await
+        .map_err(|e| fs_error("建立預覽橋接快取目錄", cache_dir, &e))?;
+
+    let tmp_path = cache_dir.join(format!(".{}.tmp-{}", spec.bridge_jar, uuid::Uuid::new_v4()));
+    let url = bridge_download_url(spec.bridge_jar);
+    if let Err(err) = downloader(url, tmp_path.clone(), spec.bridge_sha256.to_string()).await {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(err);
+    }
+
+    let actual = match sha256_file(&tmp_path) {
+        Ok(hash) => hash,
+        Err(err) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(err.into());
+        }
+    };
     if !actual.eq_ignore_ascii_case(spec.bridge_sha256) {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
         return Err(CmdError::launcher(format!(
-            "預覽橋接模組 {} 雜湊驗證失敗（預期 {}，實際 {}）",
+            "下載的預覽橋接模組 {} 雜湊驗證失敗（預期 {}，實際 {}）",
             spec.bridge_jar, spec.bridge_sha256, actual
         )));
     }
-    Ok(found)
+
+    let cache_for_rename = cache_path.clone();
+    let tmp_for_rename = tmp_path.clone();
+    let rename_res = tokio::task::spawn_blocking(move || {
+        if cache_for_rename.exists() {
+            retry_on_denied(|| std::fs::remove_file(&cache_for_rename))
+                .map_err(|e| fs_error("移除損毀的預覽橋接快取", &cache_for_rename, &e))?;
+        }
+        retry_on_denied(|| std::fs::rename(&tmp_for_rename, &cache_for_rename))
+            .map_err(|e| fs_error("寫入預覽橋接快取", &cache_for_rename, &e))
+    })
+    .await
+    .map_err(|e| CmdError::launcher(format!("寫入預覽橋接快取失敗：{e}")))?;
+    if let Err(err) = rename_res {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(err);
+    }
+
+    Ok(cache_path)
+}
+
+/// Ensures the pinned bridge jar for `spec` is present in `<base_dir>/cache/replay-bridge/`
+/// with a verified SHA-256, downloading it from GitHub Releases if missing or corrupted.
+pub async fn fetch_bridge_jar(base_dir: &Path, spec: &PreviewSpec) -> CmdResult<PathBuf> {
+    fetch_bridge_jar_with(base_dir, spec, |url, tmp, sha256| async move {
+        let task = DownloadTask {
+            url,
+            path: tmp,
+            sha1: None,
+            sha256: Some(sha256),
+        };
+        download_file(&task).await.map_err(|e| {
+            CmdError::launcher(format!(
+                "下載預覽橋接模組 {} 失敗：{}",
+                spec.bridge_jar, e
+            ))
+        })
+    })
+    .await
 }
 
 /// Installs a managed hidden replay preview instance:
@@ -217,10 +280,9 @@ pub fn resolve_bridge_resource(app: &AppHandle, spec: &PreviewSpec) -> CmdResult
 ///    `<base_dir>/{assets,libraries,java}` with normal instances.
 /// 3. Downloads the primary replay mod (pinned Modrinth version) and all required dependencies
 ///    (plus `spec.extra_mods` such as Fabric API) with SHA-1 verification.
-/// 4. Copies the bundled bridge jar (verified by SHA-256) into `<mc_dir>/mods`.
-/// 5. Saves `InstanceMeta` with `hidden = true` and `group = "__replay_preview__"`.
+/// 4. Downloads (or reuses cached) pinned bridge jar (verified by SHA-256) and installs it into `<mc_dir>/mods`.
+/// 5. Saves `InstanceMeta` with `group = "__replay_preview__"`.
 pub async fn install_preview_instance(
-    app: &AppHandle,
     base_dir: &Path,
     spec: &'static PreviewSpec,
     on_progress: Arc<dyn Fn(usize, usize, &str) + Send + Sync>,
@@ -308,9 +370,9 @@ pub async fn install_preview_instance(
         )));
     }
 
-    // 5. Copy bundled bridge jar and verify SHA-256.
-    on_progress(95, 100, "正在安裝預覽橋接模組…");
-    let bridge_src = resolve_bridge_resource(app, spec)?;
+    // 5. Fetch pinned bridge jar (from cache or GitHub Releases) and install with SHA-256 verification.
+    on_progress(95, 100, "正在下載並安裝預覽橋接模組…");
+    let bridge_src = fetch_bridge_jar(base_dir, spec).await?;
     ensure_bridge_in_dir(&mods_dir, &bridge_src, spec)?;
 
     on_progress(100, 100, "預覽實例安裝完成");
@@ -419,11 +481,22 @@ mod tests {
         dir
     }
 
-    fn bundled_jar(spec: &PreviewSpec) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("resources")
-            .join("replay-bridge")
-            .join(spec.bridge_jar)
+    // Synthetic test bridge payload and its exact SHA-256, avoiding any bundled jar or network dependency.
+    const TEST_BRIDGE_BYTES: &[u8] = b"synthetic-mc-replay-bridge-0.3.0-jar";
+    const TEST_BRIDGE_SHA256: &str =
+        "91a0a4077af5a59320d72b1d536b0baca31a6dd05e6a65f2287cc1cd7c8ca3ac";
+
+    fn spec_with_test_sha(id: &str) -> PreviewSpec {
+        let mut spec = *spec_by_id(id).unwrap();
+        spec.bridge_sha256 = TEST_BRIDGE_SHA256;
+        spec
+    }
+
+    fn write_test_source_jar(base: &Path) -> PathBuf {
+        let src = base.join("source-bridge.jar");
+        std::fs::write(&src, TEST_BRIDGE_BYTES).unwrap();
+        assert_eq!(sha256_file(&src).unwrap(), TEST_BRIDGE_SHA256);
+        src
     }
 
     fn write_config(dir: &Path, loader: &str) {
@@ -480,7 +553,7 @@ mod tests {
         let base = temp_base("loader-mismatch");
         let spec = spec_by_id("replay-preview-flashback-26.4").unwrap();
         let mods_dir = setup_instance(&base, spec);
-        std::fs::copy(bundled_jar(spec), mods_dir.join(spec.bridge_jar)).unwrap();
+        std::fs::write(mods_dir.join(spec.bridge_jar), TEST_BRIDGE_BYTES).unwrap();
         assert!(is_spec_installed(&base, spec));
 
         let dir = instance_dir(&base, spec.id).unwrap();
@@ -504,7 +577,7 @@ mod tests {
         let base = temp_base("fabric-api-pin");
         let spec = spec_by_id("replay-preview-flashback-26.4").unwrap();
         let mods_dir = setup_instance(&base, spec);
-        std::fs::copy(bundled_jar(spec), mods_dir.join(spec.bridge_jar)).unwrap();
+        std::fs::write(mods_dir.join(spec.bridge_jar), TEST_BRIDGE_BYTES).unwrap();
         assert!(is_spec_installed(&base, spec));
 
         // Only an older Fabric API build is present (3 non-bridge jars, but the wrong one).
@@ -531,8 +604,9 @@ mod tests {
     #[test]
     fn ensure_bridge_replaces_outdated_and_removes_old_named_jars() {
         let base = temp_base("ensure-old");
-        let spec = spec_by_id("replay-preview-flashback-26.1.2").unwrap();
-        let mods_dir = setup_instance(&base, spec);
+        let spec = spec_with_test_sha("replay-preview-flashback-26.1.2");
+        let source = write_test_source_jar(&base);
+        let mods_dir = setup_instance(&base, &spec);
         std::fs::write(mods_dir.join(spec.bridge_jar), b"corrupt").unwrap();
         std::fs::write(
             mods_dir.join("mc-replay-client-bridge-0.1.0+26.1.2.jar"),
@@ -540,14 +614,14 @@ mod tests {
         )
         .unwrap();
 
-        let replaced = ensure_bridge_in_dir(&mods_dir, &bundled_jar(spec), spec).unwrap();
+        let replaced = ensure_bridge_in_dir(&mods_dir, &source, &spec).unwrap();
         assert!(replaced);
         let jars = bridge_jars_in(&mods_dir);
         assert_eq!(jars.len(), 1);
         assert_eq!(jars[0].file_name().unwrap().to_string_lossy(), spec.bridge_jar);
         let hash = sha256_file(&jars[0]).unwrap();
         assert!(hash.eq_ignore_ascii_case(spec.bridge_sha256));
-        assert!(!is_bridge_outdated(&base, spec));
+        assert!(!is_bridge_outdated(&base, &spec));
         assert!(mods_dir.join("Flashback.jar").is_file());
 
         let _ = std::fs::remove_dir_all(&base);
@@ -556,30 +630,99 @@ mod tests {
     #[test]
     fn ensure_bridge_leaves_current_jar_untouched() {
         let base = temp_base("ensure-current");
-        let spec = spec_by_id("replay-preview-flashback-26.1.2").unwrap();
-        let mods_dir = setup_instance(&base, spec);
+        let spec = spec_with_test_sha("replay-preview-flashback-26.1.2");
+        let source = write_test_source_jar(&base);
+        let mods_dir = setup_instance(&base, &spec);
         let jar = mods_dir.join(spec.bridge_jar);
-        std::fs::copy(bundled_jar(spec), &jar).unwrap();
+        std::fs::copy(&source, &jar).unwrap();
         let mtime = std::fs::metadata(&jar).unwrap().modified().unwrap();
 
         std::thread::sleep(std::time::Duration::from_millis(30));
-        let replaced = ensure_bridge_in_dir(&mods_dir, &bundled_jar(spec), spec).unwrap();
+        let replaced = ensure_bridge_in_dir(&mods_dir, &source, &spec).unwrap();
         assert!(!replaced);
         assert_eq!(std::fs::metadata(&jar).unwrap().modified().unwrap(), mtime);
-        assert!(is_spec_installed(&base, spec));
+        assert!(is_spec_installed(&base, &spec));
 
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn ensure_bridge_errors_when_bundled_source_hash_mismatches() {
+    fn ensure_bridge_errors_when_source_hash_mismatches() {
         let base = temp_base("ensure-bad-src");
-        let spec = spec_by_id("replay-preview-flashback-26.1.2").unwrap();
-        let mods_dir = setup_instance(&base, spec);
+        let spec = spec_with_test_sha("replay-preview-flashback-26.1.2");
+        let mods_dir = setup_instance(&base, &spec);
         let bad_src = base.join("bad.jar");
         std::fs::write(&bad_src, b"not the bridge").unwrap();
-        assert!(ensure_bridge_in_dir(&mods_dir, &bad_src, spec).is_err());
+        assert!(ensure_bridge_in_dir(&mods_dir, &bad_src, &spec).is_err());
         assert!(bridge_jars_in(&mods_dir).is_empty());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn fetch_bridge_jar_reuses_valid_cached_jar_without_downloading() {
+        let base = temp_base("fetch-cache-hit");
+        let spec = spec_with_test_sha("replay-preview-flashback-26.1.2");
+        let cache_path = bridge_cache_path(&base, &spec);
+        std::fs::create_dir_all(cache_path.parent().unwrap()).unwrap();
+        std::fs::write(&cache_path, TEST_BRIDGE_BYTES).unwrap();
+
+        let called = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let called_clone = Arc::clone(&called);
+        let resolved = fetch_bridge_jar_with(&base, &spec, move |_url, _tmp, _sha| async move {
+            called_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(CmdError::launcher("should not download when cache is valid"))
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(resolved, cache_path);
+        assert_eq!(called.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn fetch_bridge_jar_replaces_corrupt_cache_and_rejects_bad_download() {
+        let base = temp_base("fetch-cache-corrupt");
+        let spec = spec_with_test_sha("replay-preview-flashback-26.1.2");
+        let cache_path = bridge_cache_path(&base, &spec);
+        let cache_dir = cache_path.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        std::fs::write(&cache_path, b"corrupted-cached-bytes").unwrap();
+
+        // 1. Corrupt download must fail and clean up its temp file without trusting bad bytes.
+        let err = fetch_bridge_jar_with(&base, &spec, |_url, tmp, _sha| async move {
+            tokio::fs::write(&tmp, b"tampered-download").await?;
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+        assert!(err.message.contains("雜湊驗證失敗"), "{}", err.message);
+        let leftover_tmps: Vec<_> = std::fs::read_dir(&cache_dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftover_tmps.is_empty(), "temp file must be deleted on mismatch");
+
+        // 2. Valid download replaces the corrupt cached jar atomically.
+        let downloaded_url = Arc::new(std::sync::Mutex::new(String::new()));
+        let url_capture = Arc::clone(&downloaded_url);
+        let resolved = fetch_bridge_jar_with(&base, &spec, move |url, tmp, sha| async move {
+            *url_capture.lock().unwrap() = url;
+            assert_eq!(sha, TEST_BRIDGE_SHA256);
+            tokio::fs::write(&tmp, TEST_BRIDGE_BYTES).await?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(resolved, cache_path);
+        assert_eq!(
+            *downloaded_url.lock().unwrap(),
+            bridge_download_url(spec.bridge_jar)
+        );
+        assert_eq!(std::fs::read(&cache_path).unwrap(), TEST_BRIDGE_BYTES);
 
         let _ = std::fs::remove_dir_all(&base);
     }

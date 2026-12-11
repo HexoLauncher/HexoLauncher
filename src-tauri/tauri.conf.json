@@ -62,9 +62,6 @@
 			"providerShortName": null,
 			"signingIdentity": "-"
 		},
-		"resources": [
-			"resources/replay-bridge/*"
-		],
 		"shortDescription": "",
 		"linux": {
 			"deb": {

@@ -31,7 +31,7 @@ use self::install::{ensure_bridge_current, install_preview_instance, is_spec_ins
 use self::orphan::{clear_orphan_record, clear_orphan_record_sync, save_orphan_record, OrphanRecord};
 use self::spec::{
     effective_memory_mb, resolve_spec, spec_by_id, supported_versions_summary, PreviewSpec,
-    PreviewSpecInfo, SPECS,
+    PreviewSpecInfo, BRIDGE_API_VERSION, SPECS,
 };
 
 /// Emitted whenever the managed replay preview lifecycle changes (install prompt, progress,
@@ -427,7 +427,7 @@ impl ReplayPreviewManager {
             progress_cb(100, 100, "預覽實例已安裝且為最新版本");
             Ok(())
         } else {
-            install_preview_instance(app, &base_dir, spec, progress_cb).await
+            install_preview_instance(&base_dir, spec, progress_cb).await
         };
 
         {
@@ -488,7 +488,7 @@ impl ReplayPreviewManager {
         self.stop_running_and_wait(app).await;
 
         // Nothing is running for this spec now, so it is safe to swap the bridge jar in place.
-        ensure_bridge_current(app, &base_dir, spec)?;
+        ensure_bridge_current(&base_dir, spec).await?;
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         {
@@ -732,11 +732,20 @@ impl ReplayPreviewManager {
             if let Ok(resp) = client.get(&url).send().await {
                 if resp.status().is_success() {
                     if let Ok(json) = resp.json::<serde_json::Value>().await {
-                        if json["ok"].as_bool() == Some(true) {
-                            if json["ready"].as_bool() == Some(true) {
-                                return Ok(port);
+                        match evaluate_bridge_status(&json) {
+                            Some(BridgeStatusCheck::Ready) => return Ok(port),
+                            Some(BridgeStatusCheck::Incompatible(message)) => {
+                                let tail = {
+                                    let guard = log_tail.lock().unwrap_or_else(|e| e.into_inner());
+                                    let start = guard.len().saturating_sub(ERROR_LOG_TAIL_LINES);
+                                    guard.iter().skip(start).cloned().collect()
+                                };
+                                return Err(StartFailure::Failed {
+                                    message,
+                                    log_tail: tail,
+                                });
                             }
-                            if !saw_bridge_http {
+                            Some(BridgeStatusCheck::NotReady) if !saw_bridge_http => {
                                 saw_bridge_http = true;
                                 let msg = format!(
                                     "{} 正在載入遊戲與模組…",
@@ -751,6 +760,7 @@ impl ReplayPreviewManager {
                                     },
                                 );
                             }
+                            Some(BridgeStatusCheck::NotReady) | None => {}
                         }
                     }
                 }
@@ -953,6 +963,39 @@ enum StartFailure {
     },
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum BridgeStatusCheck {
+    NotReady,
+    Ready,
+    Incompatible(String),
+}
+
+fn evaluate_bridge_status(json: &serde_json::Value) -> Option<BridgeStatusCheck> {
+    if json["ok"].as_bool() != Some(true) {
+        return None;
+    }
+    match json.get("api_version").and_then(|v| v.as_u64()) {
+        Some(v) if v == u64::from(BRIDGE_API_VERSION) => {}
+        Some(v) => {
+            return Some(BridgeStatusCheck::Incompatible(format!(
+                "預覽橋接模組 API 版本不相容（需要 {}，實際 {}），請更新啟動器或重新安裝預覽實例",
+                BRIDGE_API_VERSION, v
+            )));
+        }
+        None => {
+            return Some(BridgeStatusCheck::Incompatible(format!(
+                "預覽橋接模組缺少 api_version 欄位（需要 {}），可能為過舊版本，請重新安裝預覽實例",
+                BRIDGE_API_VERSION
+            )));
+        }
+    }
+    if json["ready"].as_bool() == Some(true) {
+        Some(BridgeStatusCheck::Ready)
+    } else {
+        Some(BridgeStatusCheck::NotReady)
+    }
+}
+
 fn spawn_idle_watchdog(app: AppHandle, generation: u64, deadline: Instant) {
     tauri::async_runtime::spawn(async move {
         let now = Instant::now();
@@ -1121,5 +1164,29 @@ mod tests {
         assert!(args.iter().any(|a| a.starts_with("-Xms")));
         assert!(args.contains(&"-Dfile.encoding=UTF-8".to_string()));
         assert!(args.contains(&"-XX:+UseCompactObjectHeaders".to_string()));
+    }
+
+    #[test]
+    fn evaluate_bridge_status_checks_api_version() {
+        let ok_ready = serde_json::json!({"ok": true, "api_version": 1, "ready": true});
+        assert_eq!(evaluate_bridge_status(&ok_ready), Some(BridgeStatusCheck::Ready));
+
+        let ok_loading = serde_json::json!({"ok": true, "api_version": 1, "ready": false});
+        assert_eq!(evaluate_bridge_status(&ok_loading), Some(BridgeStatusCheck::NotReady));
+
+        let missing = serde_json::json!({"ok": true, "ready": true});
+        assert!(matches!(
+            evaluate_bridge_status(&missing),
+            Some(BridgeStatusCheck::Incompatible(msg)) if msg.contains("api_version")
+        ));
+
+        let wrong_version = serde_json::json!({"ok": true, "api_version": 2, "ready": true});
+        assert!(matches!(
+            evaluate_bridge_status(&wrong_version),
+            Some(BridgeStatusCheck::Incompatible(msg)) if msg.contains("2")
+        ));
+
+        let not_ok = serde_json::json!({"ok": false, "api_version": 1, "ready": false});
+        assert_eq!(evaluate_bridge_status(&not_ok), None);
     }
 }
