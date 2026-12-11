@@ -188,7 +188,9 @@ pub async fn list_instances(base_dir: String) -> CmdResult<Vec<InstanceView>> {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        if validate_instance_name(&name).is_err() {
+        if validate_instance_name(&name).is_err()
+            || crate::replay_preview::spec::is_preview_instance_id(&name)
+        {
             continue;
         }
 

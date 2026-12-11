@@ -29,6 +29,7 @@ pub struct LauncherConfig {
     pub api: ApiConfig,
     pub schematics: SchematicsConfig,
     pub download: DownloadConfig,
+    pub replay_preview: ReplayPreviewConfig,
     pub onboarded: bool,
 }
 
@@ -138,6 +139,42 @@ pub struct SchematicsConfig {
     pub sync: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReplayPreviewMode {
+    #[default]
+    Auto,
+    Manual,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ManualPreviewClient {
+    pub backend: String,
+    pub minecraft: String,
+    pub protocol: Option<u32>,
+    pub instance: String,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReplayPreviewConfig {
+    pub mode: ReplayPreviewMode,
+    pub idle_timeout_minutes: u32,
+    pub manual_clients: Vec<ManualPreviewClient>,
+}
+
+impl Default for ReplayPreviewConfig {
+    fn default() -> Self {
+        Self {
+            mode: ReplayPreviewMode::Auto,
+            idle_timeout_minutes: 5,
+            manual_clients: Vec::new(),
+        }
+    }
+}
+
 impl Default for LauncherConfig {
     fn default() -> Self {
         Self {
@@ -151,6 +188,7 @@ impl Default for LauncherConfig {
             api: ApiConfig::default(),
             schematics: SchematicsConfig::default(),
             download: DownloadConfig::default(),
+            replay_preview: ReplayPreviewConfig::default(),
             onboarded: true,
         }
     }
@@ -276,6 +314,7 @@ pub async fn get_launcher_config() -> CmdResult<LauncherConfig> {
 
 #[tauri::command]
 pub async fn save_launcher_config(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     config: LauncherConfig,
 ) -> CmdResult<LauncherConfig> {
@@ -288,6 +327,7 @@ pub async fn save_launcher_config(
         config.save().await?;
     }
     hexomc_lib::set_download_source(source);
+    crate::replay_preview::on_config_saved(&app, &config.replay_preview);
 
     if let Ok(base) = config.base_dir() {
         let _ = prepare(&base).await;

@@ -195,7 +195,7 @@ pub async fn launch_instance(
 }
 
 #[cfg(windows)]
-fn windowless_java(path: &Path) -> PathBuf {
+pub(crate) fn windowless_java(path: &Path) -> PathBuf {
     let is_java = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -213,7 +213,7 @@ fn windowless_java(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn windowless_java(path: &Path) -> PathBuf {
+pub(crate) fn windowless_java(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
@@ -259,7 +259,7 @@ fn total_memory_mb() -> u64 {
     system.total_memory() / 1024 / 1024
 }
 
-fn tuned_jvm_args(java_version: u32, zgc: bool, user_args: &str) -> Vec<String> {
+pub(crate) fn tuned_jvm_args(java_version: u32, zgc: bool, user_args: &str) -> Vec<String> {
     let has = |needle: &str| user_args.split_whitespace().any(|arg| arg.contains(needle));
     let user_picked_gc = user_args
         .split_whitespace()

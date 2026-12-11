@@ -55,6 +55,7 @@
 		"@tauri-apps/plugin-updater": "~2.14.0",
 		"dompurify": "^3.4.15",
 		"marked": "^18.0.13",
+		"mc-replay-editor": "file:../mc-replay-lib/editor",
 		"melt": "^0.44.0"
 	}
 }

@@ -3,6 +3,7 @@
 mod background;
 mod commands;
 mod error;
+mod replay_preview;
 mod state;
 mod store;
 
@@ -19,6 +20,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
+        .manage(commands::replay::ReplayEditorServer::default())
+        .manage(replay_preview::ReplayPreviewManager::default())
         .setup(|app| {
             if let Ok(config) =
                 tauri::async_runtime::block_on(store::launcher::LauncherConfig::load())
@@ -29,6 +32,7 @@ fn main() {
             background::install_app_menu(app.handle())?;
 
             tauri::async_runtime::block_on(commands::launch::recover_running(app.handle()));
+            tauri::async_runtime::block_on(replay_preview::orphan::cleanup_orphans());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 commands::schematic_sync::sync_on_startup(&handle.state::<AppState>()).await;
@@ -201,6 +205,13 @@ fn main() {
             commands::tools::tools_slime_spots,
             commands::tools::tools_structure_clusters,
             commands::tools::tools_cancel,
+            commands::replay::replay_editor_port,
+            commands::replay::list_instance_replays,
+            replay_preview::replay_preview_status,
+            replay_preview::replay_preview_install,
+            replay_preview::replay_preview_start,
+            replay_preview::replay_preview_stop,
+            replay_preview::replay_preview_remove,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

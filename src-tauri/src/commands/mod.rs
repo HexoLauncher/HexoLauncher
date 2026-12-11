@@ -18,6 +18,7 @@ pub mod modpack_browse;
 pub mod mods;
 pub mod news;
 pub mod process;
+pub mod replay;
 pub mod schematic;
 pub mod schematic_sync;
 pub mod skin;

@@ -3,6 +3,7 @@
 	import NavList from '$lib/ui/NavList.svelte';
 	import type { Page } from '$lib/ui';
 	import ClusterFinder from '$lib/components/tools/ClusterFinder.svelte';
+	import InstanceReplays from '$lib/components/InstanceReplays.svelte';
 	import SeedMapView from '$lib/components/tools/SeedMapView.svelte';
 	import SeedSource from '$lib/components/tools/SeedSource.svelte';
 	import SlimeFinder from '$lib/components/tools/SlimeFinder.svelte';
@@ -15,7 +16,8 @@
 		{ id: 'map', label: m.tools_tab_map(), icon: 'map' },
 		{ id: 'world', label: m.tools_tab_world(), icon: 'compass' },
 		{ id: 'slime', label: m.tools_tab_slime(), icon: 'crosshair' },
-		{ id: 'clusters', label: m.tools_tab_clusters(), icon: 'castle' }
+		{ id: 'clusters', label: m.tools_tab_clusters(), icon: 'castle' },
+		{ id: 'replays', label: m.tools_tab_replays(), icon: 'video' }
 	];
 
 	const tab = $derived(pages.some((p) => p.id === page.params.tab) ? page.params.tab! : 'map');
@@ -44,7 +46,9 @@
 			<h2 class="text-[15px] font-semibold">{pages.find((p) => p.id === tab)?.label}</h2>
 		</header>
 
-		<SeedSource worldOnly={tab === 'world'} />
+		{#if tab !== 'replays'}
+			<SeedSource worldOnly={tab === 'world'} />
+		{/if}
 
 		{#if tab === 'map'}
 			<SeedMapView />
@@ -52,8 +56,10 @@
 			<WorldMapView />
 		{:else if tab === 'slime'}
 			<SlimeFinder />
-		{:else}
+		{:else if tab === 'clusters'}
 			<ClusterFinder />
+		{:else}
+			<InstanceReplays />
 		{/if}
 	</div>
 </div>
