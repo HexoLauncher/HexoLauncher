@@ -130,12 +130,13 @@ pub async fn prepare_mod_install(
                 return Err(problem(format!("Duplicate mod ID: {}", info.mod_id)));
             }
             let hash = sha256_file(&path)?;
-            let (installed, conflict) =
-                match match_local(&item.file.file_name, &hash, &info.mod_id, &locals) {
-                    LocalMatch::NotInstalled => (false, None),
-                    LocalMatch::Installed => (true, None),
-                    LocalMatch::Conflict(file) => (false, Some(file)),
-                };
+            let (installed, conflict) = local_state(
+                index != 0,
+                &item.file.file_name,
+                &hash,
+                &info.mod_id,
+                &locals,
+            );
             items.push(PlanItem {
                 name: info.name,
                 version: info.version,
@@ -177,6 +178,29 @@ pub async fn prepare_mod_install(
     }
     store.insert(id, prepared);
     Ok(result)
+}
+
+fn local_state(
+    dependency: bool,
+    file_name: &str,
+    hash: &str,
+    mod_id: &str,
+    locals: &[LocalMod],
+) -> (bool, Option<String>) {
+    match match_local(file_name, hash, mod_id, locals) {
+        LocalMatch::NotInstalled => (false, None),
+        LocalMatch::Installed => (true, None),
+        LocalMatch::Conflict(_)
+            if dependency
+                && locals.iter().any(|local| {
+                    local.mod_id.as_deref() == Some(mod_id)
+                        && !local.file_name.to_ascii_lowercase().ends_with(".disabled")
+                }) =>
+        {
+            (true, None)
+        }
+        LocalMatch::Conflict(file) => (false, Some(file)),
+    }
 }
 
 #[tauri::command]
@@ -312,6 +336,29 @@ mod tests {
             created: Instant::now(),
         };
         (root, plan, dir)
+    }
+
+    #[test]
+    fn an_installed_dependency_version_is_kept() {
+        let local = |file_name: &str| LocalMod {
+            file_name: file_name.into(),
+            sha256: "old".into(),
+            mod_id: Some("fabric-api".into()),
+        };
+        let enabled = [local("fabric-api-0.100.jar")];
+        assert_eq!(
+            local_state(true, "fabric-api-0.110.jar", "new", "fabric-api", &enabled),
+            (true, None)
+        );
+        assert_eq!(
+            local_state(false, "fabric-api-0.110.jar", "new", "fabric-api", &enabled),
+            (false, Some("fabric-api-0.100.jar".into()))
+        );
+        let disabled = [local("fabric-api-0.100.jar.disabled")];
+        assert_eq!(
+            local_state(true, "fabric-api-0.110.jar", "new", "fabric-api", &disabled),
+            (false, Some("fabric-api-0.100.jar.disabled".into()))
+        );
     }
 
     #[test]

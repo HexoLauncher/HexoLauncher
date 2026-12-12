@@ -335,6 +335,9 @@ pub async fn apply_mod_update(
     instance_name: String,
     update_id: String,
 ) -> CmdResult<()> {
+    if state.is_running(&instance_name)? {
+        return Err(CmdError::launcher_code("game_running_close_first", &[]));
+    }
     let update = state
         .get_mod_update(&update_id)?
         .ok_or_else(|| CmdError::launcher_code("update_item_missing", &[]))?;
