@@ -9,7 +9,10 @@ use hexomc_lib::{
 };
 
 use super::fsutil::{fs_error, retry_on_denied};
-use super::spec::{bridge_download_url, IrisSpec, ModSpec, PreviewSpec, PREVIEW_INSTANCE_GROUP};
+use super::spec::{
+    bridge_download_url, bridge_override_path, IrisSpec, ModSpec, PreviewSpec,
+    PREVIEW_INSTANCE_GROUP,
+};
 use crate::commands::java::{invalidate_java_scan, resolve_instance_java};
 use crate::commands::{instance_dir, minecraft_dir, validate_file_name, LoaderKind};
 use crate::error::{CmdError, CmdResult};
@@ -110,23 +113,38 @@ fn remove_stale_fabric_api(mods_dir: &Path, keep: &str) -> CmdResult<()> {
     Ok(())
 }
 
-/// Path-based check: true when the mods dir lacks the exact pinned bridge jar, or holds any
-/// other bridge jar.
-fn bridge_is_outdated_in(mods_dir: &Path, spec: &PreviewSpec) -> bool {
+fn local_bridge_jar(spec: &PreviewSpec) -> Option<PathBuf> {
+    let debug = cfg!(debug_assertions);
+    let dir = debug
+        .then(|| std::env::var_os("HEXO_REPLAY_BRIDGE_DIR"))
+        .flatten()
+        .map(PathBuf::from);
+    bridge_override_path(spec, debug, dir.as_deref())
+}
+
+/// True unless the mods dir holds only the bridge jar with the expected name and contents.
+fn bridge_is_outdated_in(mods_dir: &Path, spec: &PreviewSpec, local: Option<&Path>) -> bool {
     let jars = bridge_jars_in(mods_dir);
-    if jars.len() != 1 || jars[0].file_name().map(|n| n != spec.bridge_jar).unwrap_or(true) {
+    if jars.len() != 1 || jars[0].file_name() != Some(std::ffi::OsStr::new(spec.bridge_jar)) {
         return true;
     }
-    match sha256_file(&jars[0]) {
-        Ok(hash) => !hash.eq_ignore_ascii_case(spec.bridge_sha256),
-        Err(_) => true,
+    let Ok(installed_hash) = sha256_file(&jars[0]) else {
+        return true;
+    };
+    match local {
+        Some(path) => sha256_file(path).map_or(true, |hash| hash != installed_hash),
+        None => !installed_hash.eq_ignore_ascii_case(spec.bridge_sha256),
     }
 }
 
-/// True when the installed instance's bridge jar differs from the pinned release jar.
+/// True when the installed bridge differs from the configured local jar or release pin.
 pub fn is_bridge_outdated(base_dir: &Path, spec: &PreviewSpec) -> bool {
     match minecraft_dir(base_dir, spec.id) {
-        Ok(mc_dir) => bridge_is_outdated_in(&mc_dir.join("mods"), spec),
+        Ok(mc_dir) => bridge_is_outdated_in(
+            &mc_dir.join("mods"),
+            spec,
+            local_bridge_jar(spec).as_deref(),
+        ),
         Err(_) => false,
     }
 }
@@ -134,7 +152,7 @@ pub fn is_bridge_outdated(base_dir: &Path, spec: &PreviewSpec) -> bool {
 /// Path-based core of [`ensure_bridge_current`]. Returns `Ok(true)` when the jar was replaced.
 /// Must only be called while the instance's Java process is not running.
 fn ensure_bridge_in_dir(mods_dir: &Path, source: &Path, spec: &PreviewSpec) -> CmdResult<bool> {
-    if !bridge_is_outdated_in(mods_dir, spec) {
+    if !bridge_is_outdated_in(mods_dir, spec, None) {
         return Ok(false);
     }
     std::fs::create_dir_all(mods_dir).map_err(|e| fs_error("建立 mods 目錄", mods_dir, &e))?;
@@ -156,12 +174,52 @@ fn ensure_bridge_in_dir(mods_dir: &Path, source: &Path, spec: &PreviewSpec) -> C
     Ok(true)
 }
 
-/// Brings the instance's bridge jar up to the pinned release version (removing any old-named
+fn ensure_local_bridge_in_dir(
+    mods_dir: &Path,
+    source: &Path,
+    spec: &PreviewSpec,
+) -> CmdResult<bool> {
+    if !bridge_is_outdated_in(mods_dir, spec, Some(source)) {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(mods_dir).map_err(|e| fs_error("建立 mods 目錄", mods_dir, &e))?;
+    let dst = mods_dir.join(spec.bridge_jar);
+    let staged = mods_dir.join(format!(".bridge-{}.tmp", uuid::Uuid::new_v4()));
+    // Stage the copy before replacing the installed jar so a failed copy leaves it intact.
+    let result = retry_on_denied(|| std::fs::copy(source, &staged))
+        .map_err(|e| fs_error("複製本機橋接模組", source, &e))
+        .and_then(|_| {
+            retry_on_denied(|| std::fs::rename(&staged, &dst))
+                .map_err(|e| fs_error("替換本機橋接模組", &dst, &e))
+        });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&staged);
+    }
+    result?;
+    for old in bridge_jars_in(mods_dir)
+        .into_iter()
+        .filter(|old| old != &dst)
+    {
+        retry_on_denied(|| std::fs::remove_file(&old))
+            .map_err(|e| fs_error("移除舊橋接模組", &old, &e))?;
+    }
+    eprintln!(
+        "Using HEXO_REPLAY_BRIDGE_DIR for {}: {}",
+        spec.id,
+        source.display()
+    );
+    Ok(true)
+}
+
+/// Brings the instance's bridge jar up to date (removing any old-named
 /// bridge jars) without touching the rest of the install. Call right before launch, after any
 /// previous preview process has been stopped.
 pub async fn ensure_bridge_current(base_dir: &Path, spec: &PreviewSpec) -> CmdResult<bool> {
     let mods_dir = minecraft_dir(base_dir, spec.id)?.join("mods");
-    if !bridge_is_outdated_in(&mods_dir, spec) {
+    if let Some(local) = local_bridge_jar(spec) {
+        return ensure_local_bridge_in_dir(&mods_dir, &local, spec);
+    }
+    if !bridge_is_outdated_in(&mods_dir, spec, None) {
         return Ok(false);
     }
     let cached = fetch_bridge_jar(base_dir, spec).await?;
@@ -370,10 +428,14 @@ pub async fn install_preview_instance(
         )));
     }
 
-    // 5. Fetch pinned bridge jar (from cache or GitHub Releases) and install with SHA-256 verification.
+    // 5. Install the local debug bridge or fetch and verify the pinned release jar.
     on_progress(95, 100, "正在下載並安裝預覽橋接模組…");
-    let bridge_src = fetch_bridge_jar(base_dir, spec).await?;
-    ensure_bridge_in_dir(&mods_dir, &bridge_src, spec)?;
+    if let Some(local) = local_bridge_jar(spec) {
+        ensure_local_bridge_in_dir(&mods_dir, &local, spec)?;
+    } else {
+        let bridge_src = fetch_bridge_jar(base_dir, spec).await?;
+        ensure_bridge_in_dir(&mods_dir, &bridge_src, spec)?;
+    }
 
     on_progress(100, 100, "預覽實例安裝完成");
     Ok(())
@@ -1059,6 +1121,42 @@ mod tests {
         assert!(hash.eq_ignore_ascii_case(spec.bridge_sha256));
         assert!(!is_bridge_outdated(&base, &spec));
         assert!(mods_dir.join("Flashback.jar").is_file());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn debug_bridge_override_prefers_flat_jar_and_tracks_local_contents() {
+        let base = temp_base("ensure-local");
+        let spec = spec_with_test_sha("replay-preview-flashback-26.1.2");
+        let mods_dir = setup_instance(&base, &spec);
+        let installed = mods_dir.join(spec.bridge_jar);
+        std::fs::write(&installed, TEST_BRIDGE_BYTES).unwrap();
+
+        let nested = base.join("versions/26.1.2/build/libs").join(spec.bridge_jar);
+        std::fs::create_dir_all(nested.parent().unwrap()).unwrap();
+        std::fs::write(&nested, b"nested local build").unwrap();
+        assert_eq!(bridge_override_path(&spec, true, Some(&base)), Some(nested));
+
+        let flat = base.join(spec.bridge_jar);
+        std::fs::write(&flat, b"flat local build").unwrap();
+        assert_eq!(bridge_override_path(&spec, false, Some(&base)), None);
+        assert_eq!(bridge_override_path(&spec, true, None), None);
+        let local = bridge_override_path(&spec, true, Some(&base)).unwrap();
+        assert_eq!(local, flat);
+        assert!(bridge_is_outdated_in(&mods_dir, &spec, Some(&local)));
+        assert!(ensure_local_bridge_in_dir(&mods_dir, &local, &spec).unwrap());
+        assert_eq!(std::fs::read(&installed).unwrap(), b"flat local build");
+        assert!(!bridge_is_outdated_in(&mods_dir, &spec, Some(&local)));
+        assert!(!ensure_local_bridge_in_dir(&mods_dir, &local, &spec).unwrap());
+        assert!(bridge_is_outdated_in(&mods_dir, &spec, None));
+
+        std::fs::write(&local, b"rebuilt local bridge").unwrap();
+        assert!(bridge_is_outdated_in(&mods_dir, &spec, Some(&local)));
+        assert!(ensure_local_bridge_in_dir(&mods_dir, &local, &spec).unwrap());
+        std::fs::remove_file(&local).unwrap();
+        assert!(ensure_local_bridge_in_dir(&mods_dir, &local, &spec).is_err());
+        assert_eq!(std::fs::read(&installed).unwrap(), b"rebuilt local bridge");
 
         let _ = std::fs::remove_dir_all(&base);
     }

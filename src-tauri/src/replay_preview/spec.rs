@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mc_replay_lib::preview_clients::{self, PreviewClient, PreviewNeed, RecordingVersion};
 use serde::Serialize;
@@ -19,6 +19,26 @@ pub const BRIDGE_API_VERSION: u32 = 1;
 pub fn bridge_download_url(jar: &str) -> String {
     format!(
         "https://github.com/HexoLauncher/mc-replay-bridge/releases/download/{BRIDGE_RELEASE}/{jar}"
+    )
+}
+
+/// Resolves the local bridge jar only when debug overrides are enabled.
+pub(super) fn bridge_override_path(
+    spec: &PreviewSpec,
+    debug: bool,
+    dir: Option<&Path>,
+) -> Option<PathBuf> {
+    let dir = dir.filter(|_| debug)?;
+    let flat = dir.join(spec.bridge_jar);
+    if flat.is_file() {
+        return Some(flat);
+    }
+    Some(
+        dir.join("versions")
+            .join(spec.mc_version)
+            .join("build")
+            .join("libs")
+            .join(spec.bridge_jar),
     )
 }
 

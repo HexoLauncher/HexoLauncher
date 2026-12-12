@@ -505,7 +505,7 @@ impl ReplayPreviewManager {
         // cancel any previous startup task before starting the new version.
         self.stop_running_and_wait(app).await;
 
-        // Nothing is running for this spec now, so it is safe to swap the bridge jar in place.
+        // Refresh the configured bridge jar only after the previous preview process has stopped.
         ensure_bridge_current(&base_dir, spec).await?;
 
         // Same for Iris: add or drop it according to the user setting. A failed download only
