@@ -10,7 +10,7 @@ pub const PREVIEW_INSTANCE_PREFIX: &str = "replay-preview-";
 pub const PREVIEW_INSTANCE_GROUP: &str = "__replay_preview__";
 
 /// Published `HexoLauncher/mc-replay-bridge` release tag whose jars are pinned in [`SPECS`].
-pub const BRIDGE_RELEASE: &str = "v0.4.0";
+pub const BRIDGE_RELEASE: &str = "v0.4.1";
 
 /// Required bridge<->launcher HTTP contract version in `GET /status` (`api_version`).
 pub const BRIDGE_API_VERSION: u32 = 1;
@@ -262,8 +262,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_20_1, SODIUM_1_20_1],
         fabric_api_jar: "fabric-api-0.92.13+1.20.1.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.20.1.jar",
-        bridge_sha256: "d4ecfb5b47afecb1dd38a5b7fc7ae6a80d3ce221a961aa6c0ff00642e0de320c",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.20.1.jar",
+        bridge_sha256: "41ba99a00a12357f1e435f08857b42dd0e9b3d9d703ad3f4e389e0e44f5136f2",
         estimated_download_mb: 280,
     },
     PreviewSpec {
@@ -284,8 +284,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_21_1, SODIUM_1_21_1],
         fabric_api_jar: "fabric-api-0.116.19+1.21.1.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.1.jar",
-        bridge_sha256: "e63fd794bce10d7265c06b7b29109b197ee6be9c7d71dcd643050387b86031b4",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.1.jar",
+        bridge_sha256: "d9ea38a77c9ba1843e7a48780779d20f4e63551e5589f50aa4b5722e6cdeaa25",
         estimated_download_mb: 490,
     },
     PreviewSpec {
@@ -306,8 +306,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_26_1_2, SODIUM_26_1_2],
         fabric_api_jar: "fabric-api-0.155.4+26.1.2.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+26.1.2.jar",
-        bridge_sha256: "d6bcfce3428ea391eff3d71803e7a24f6b47d4a532d333a41af6834fdcf994a6",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+26.1.2.jar",
+        bridge_sha256: "e82c0c9adb4e398626c9c7ae4fccc73f9df85cd4cf7e6b05708bb53a45bc7755",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -328,8 +328,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_21_4, SODIUM_1_21_4],
         fabric_api_jar: "fabric-api-0.119.4+1.21.4.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.4.jar",
-        bridge_sha256: "42814e06132ffe69ac448a0725d6c74ecb2bb07c4f0b6789135efe636a16a708",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.4.jar",
+        bridge_sha256: "633bed2d41e6f70d4d1dedd7c04bf98b63cbd4a249bc522e3ba5574993ef8a27",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -350,8 +350,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_21_5, SODIUM_1_21_5],
         fabric_api_jar: "fabric-api-0.128.2+1.21.5.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.5.jar",
-        bridge_sha256: "b598b9ad732e34780360fe8835f0dd5378b3de36fd43f7e874429a582da89846",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.5.jar",
+        bridge_sha256: "8e85d60d04af7473c9c4fcbc0addcd60985fcb391c2b49cebf49d66f90f0ea7c",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -372,8 +372,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_21_6, SODIUM_1_21_8],
         fabric_api_jar: "fabric-api-0.128.2+1.21.6.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.6.jar",
-        bridge_sha256: "adf655efe0550b5d9cda27c289c9396556201aae0ddbc8f2f53cb6e0134e4d09",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.6.jar",
+        bridge_sha256: "1842bf865d489c72af6e4060557d07278672ade708a778a104019836fee29524",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -394,8 +394,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_21_8, SODIUM_1_21_8],
         fabric_api_jar: "fabric-api-0.136.1+1.21.8.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.8.jar",
-        bridge_sha256: "dc267ad897ec9853a67debe5263719f075cdcf0ae303a0b97959bcaffeb16e73",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.8.jar",
+        bridge_sha256: "6e1db533ca03bbabf25d8990922836b7dd13d36a40b4fad707855715358773f7",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -416,8 +416,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_21_10, SODIUM_1_21_10],
         fabric_api_jar: "fabric-api-0.138.4+1.21.10.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.10.jar",
-        bridge_sha256: "386fdc942d9715242f3d9429d3765b665a4d744f22bc14648dc291c563465453",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.10.jar",
+        bridge_sha256: "8dad2e9679761ce1f211e2066cfc981e1e9987cedc6d833a9ec0275e99ffa02b",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -438,8 +438,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_21_11, SODIUM_1_21_11],
         fabric_api_jar: "fabric-api-0.141.7+1.21.11.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.11.jar",
-        bridge_sha256: "d7fcb28ea0614c63208844a43b3aac1248c53938ce7e1bddfa4fcdf1b159b46c",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.11.jar",
+        bridge_sha256: "a84479918ce67f54f0f562acf6b251e186e4d32df05eb76b95953bfea749c8c6",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -460,8 +460,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_1_21_11, SODIUM_1_21_11],
         fabric_api_jar: "fabric-api-0.141.7+1.21.11.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.11.jar",
-        bridge_sha256: "d7fcb28ea0614c63208844a43b3aac1248c53938ce7e1bddfa4fcdf1b159b46c",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.11.jar",
+        bridge_sha256: "a84479918ce67f54f0f562acf6b251e186e4d32df05eb76b95953bfea749c8c6",
         estimated_download_mb: 300,
     },
     PreviewSpec {
@@ -482,8 +482,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_26_2, SODIUM_26_2],
         fabric_api_jar: "fabric-api-0.161.1+26.2.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+26.2.jar",
-        bridge_sha256: "18485399bfb76c92f0d76ff37c1959638fae883839e3983dcd2aee916e425970",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+26.2.jar",
+        bridge_sha256: "2aa9e735eb5c7923791dea73310d184a7e6dbf4dbd351358e8026f350912ffa3",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -504,8 +504,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_26_3, SODIUM_26_3],
         fabric_api_jar: "fabric-api-0.169.0+26.3.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+26.3.jar",
-        bridge_sha256: "1429fb51de52cd8209216d802ce33b30eedb3c7a67c3b80d99cceb8598b685be",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+26.3.jar",
+        bridge_sha256: "101ab1552b00f4e95fb54fc0bff928c3cc83238d23922ff6b4cdfaafea58cbf3",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -526,8 +526,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_26_3, SODIUM_26_3],
         fabric_api_jar: "fabric-api-0.169.0+26.3.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+26.3.jar",
-        bridge_sha256: "1429fb51de52cd8209216d802ce33b30eedb3c7a67c3b80d99cceb8598b685be",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+26.3.jar",
+        bridge_sha256: "101ab1552b00f4e95fb54fc0bff928c3cc83238d23922ff6b4cdfaafea58cbf3",
         estimated_download_mb: 300,
     },
     PreviewSpec {
@@ -548,8 +548,8 @@ pub const SPECS: &[PreviewSpec] = &[
         },
         extra_mods: &[FABRIC_API_26_4, SODIUM_26_4],
         fabric_api_jar: "fabric-api-0.169.3+26.4.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.0+26.4.jar",
-        bridge_sha256: "c9c69e5a915d930c908c398266da7b7029c02036c43084a44b3c827259a0b2a4",
+        bridge_jar: "mc-replay-client-bridge-0.4.1+26.4.jar",
+        bridge_sha256: "4a22a3d35b1b999c3f8c956072124eec78124f8f757e05dc5c6dbe8610b869df",
         estimated_download_mb: 500,
     },
 ];
