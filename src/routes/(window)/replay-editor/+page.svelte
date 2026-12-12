@@ -4,10 +4,15 @@
 
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { ReplayEditor, createHttpBackend, type EditorBackend } from 'mc-replay-editor';
+	import { ReplayEditor, createHttpBackend } from 'mc-replay-editor';
 	import * as api from '$lib/api';
 	import type { ReplayPreviewMode, ReplayPreviewPhase } from '$lib/api';
 	import ReplayPreviewBanner from '$lib/components/ReplayPreviewBanner.svelte';
+	import {
+		tauriHostPickers,
+		withHostMethods,
+		type HostEditorBackend
+	} from '$lib/replay-editor-host';
 	import { Button, Dialog, Spinner } from '$lib/ui';
 	import { closeSelf, decodeRef } from '$lib/windows';
 	import { m } from '$lib/paraglide/messages.js';
@@ -35,7 +40,7 @@
 		return parts[parts.length - 1] || path;
 	}
 
-	let backend = $state.raw<EditorBackend | null>(null);
+	let backend = $state.raw<HostEditorBackend | null>(null);
 	let error = $state('');
 	let recordingPath = $state<string | undefined>(readInitialRecordingPath());
 	let editorKey = $state(0);
@@ -48,6 +53,43 @@
 	let previewPhase = $state<ReplayPreviewPhase>({ kind: 'idle' });
 	let previewDismissed = $state(false);
 	let previewBusy = $state(false);
+	let hostNotice = $state('');
+	let hostNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function showHostNotice(message: string) {
+		hostNotice = message;
+		clearTimeout(hostNoticeTimer);
+		hostNoticeTimer = setTimeout(() => (hostNotice = ''), 4000);
+	}
+
+	/** Spec of the preview client the editor is using: the phase's spec, else the running one. */
+	async function currentPreviewSpecId(): Promise<string | null> {
+		const phase = previewPhase;
+		if (phase.kind !== 'idle' && phase.kind !== 'unsupported' && phase.specId) {
+			return phase.specId;
+		}
+		const status = await api.replayPreviewStatus();
+		return status.activeSpecId;
+	}
+
+	async function createHostBackend(baseUrl: string): Promise<HostEditorBackend> {
+		const pickers = await tauriHostPickers();
+		return withHostMethods(createHttpBackend(baseUrl), {
+			pickDirectory: pickers.pickDirectory,
+			pickSavePath: pickers.pickSavePath,
+			pickShaderPacks: () => pickers.pickShaderPacks(m.replay_shaders_pick_title()),
+			reveal: api.revealPath,
+			currentSpecId: currentPreviewSpecId,
+			installShaders: api.replayPreviewInstallShaders,
+			importShaderpacks: api.replayPreviewImportShaderpacks,
+			notify: showHostNotice,
+			messages: {
+				noSpec: m.replay_shaders_no_spec(),
+				shadersInstalled: m.replay_shaders_installed(),
+				packsImported: (count) => m.replay_shaders_imported({ count })
+			}
+		});
+	}
 
 	const previewHint = $derived.by<string | undefined>(() => {
 		if (previewMode !== 'auto') return undefined;
@@ -158,9 +200,9 @@
 
 		api
 			.replayEditorPort()
-			.then((port) => {
-				if (!active) return;
-				backend = createHttpBackend(`http://127.0.0.1:${port}`);
+			.then((port) => createHostBackend(`http://127.0.0.1:${port}`))
+			.then((hosted) => {
+				if (active) backend = hosted;
 			})
 			.catch((reason) => {
 				if (active) {
@@ -212,6 +254,7 @@
 
 		return () => {
 			active = false;
+			clearTimeout(hostNoticeTimer);
 			unlisten?.();
 			unlistenPreview?.();
 			unlistenClose?.();
@@ -256,6 +299,15 @@
 		{/if}
 	</div>
 </div>
+
+{#if hostNotice}
+	<div
+		class="bg-surface text-text pointer-events-none fixed right-4 bottom-4 z-50 max-w-sm rounded-sm border border-line px-3.5 py-2 text-[12.5px] shadow-lg"
+		role="status"
+	>
+		{hostNotice}
+	</div>
+{/if}
 
 {#if pendingSwitchPath}
 	<Dialog

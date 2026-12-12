@@ -80,17 +80,6 @@
 			{/if}
 		</div>
 	</div>
-{:else if phase.kind === 'starting'}
-	<div
-		class="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3.5 py-2 text-[12.5px]"
-		data-preview-banner="starting"
-		role="status"
-	>
-		<Spinner size={14} class="shrink-0 text-brand-fg" />
-		<span class="min-w-0 flex-1 truncate text-muted">
-			{phase.message || m.replay_preview_starting()}
-		</span>
-	</div>
 {:else if phase.kind === 'unsupported'}
 	<div
 		class="flex shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3.5 py-2 text-[12.5px]"

@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { m } from '$lib/paraglide/messages.js';
 import ReplayPreviewBanner from './ReplayPreviewBanner.svelte';
 
-test('renders installRequired, installing, starting, and error with retry and log toggle', async () => {
+test('renders installRequired, installing and error with retry and log toggle; starting shows no banner', async () => {
 	const onInstall = vi.fn();
 	const onRetry = vi.fn();
 	const onDismiss = vi.fn();
@@ -46,6 +46,7 @@ test('renders installRequired, installing, starting, and error with retry and lo
 	await expect.element(page.getByText('正在下載 Flashback…')).toBeVisible();
 	await expect.element(page.getByText('45%')).toBeVisible();
 
+	// The editor's camera panel already shows the starting state: no top banner for it.
 	await rerender({
 		phase: {
 			kind: 'starting',
@@ -56,7 +57,8 @@ test('renders installRequired, installing, starting, and error with retry and lo
 		onRetry,
 		onDismiss
 	});
-	await expect.element(page.getByText('正在啟動 Flashback 26.1.2 預覽客戶端…')).toBeVisible();
+	expect(document.querySelector('[data-preview-banner]')).toBeNull();
+	expect(document.body.textContent).not.toContain('正在啟動 Flashback 26.1.2 預覽客戶端…');
 
 	await rerender({
 		phase: {

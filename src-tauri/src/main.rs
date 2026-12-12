@@ -212,6 +212,9 @@ fn main() {
             replay_preview::replay_preview_start,
             replay_preview::replay_preview_stop,
             replay_preview::replay_preview_remove,
+            replay_preview::replay_preview_install_shaders,
+            replay_preview::replay_preview_import_shaderpacks,
+            replay_preview::replay_reveal_path,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

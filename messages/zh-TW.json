@@ -1485,5 +1485,11 @@
 	"replay_preview_hide_log": "隱藏日誌",
 	"replay_preview_dismiss": "關閉提示",
 	"replay_preview_panel_install_required": "需要安裝 {name} 預覽客戶端，請點擊上方按鈕安裝",
-	"replay_preview_panel_auto_idle": "預覽客戶端由啟動器自動管理；開啟錄影後會自動啟動並顯示真實遊戲畫面"
+	"replay_preview_panel_auto_idle": "預覽客戶端由啟動器自動管理；開啟錄影後會自動啟動並顯示真實遊戲畫面",
+	"settings_replay_preview_iris": "預覽客戶端安裝 Iris（光影）",
+	"settings_replay_preview_iris_hint": "下載 Iris ，讓預覽畫面能套用光影包。",
+	"replay_shaders_installed": "已安裝 Iris，預覽客戶端重新啟動中",
+	"replay_shaders_imported": "已匯入 {count} 個光影包",
+	"replay_shaders_pick_title": "選擇光影包（.zip）",
+	"replay_shaders_no_spec": "目前沒有啟用中的預覽客戶端，請先開啟錄影"
 }

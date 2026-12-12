@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mc_replay_lib::preview_clients::{self, PreviewClient, PreviewNeed, RecordingVersion};
 use serde::Serialize;
@@ -22,6 +22,26 @@ pub fn bridge_download_url(jar: &str) -> String {
     )
 }
 
+/// Resolves the local bridge jar only when debug overrides are enabled.
+pub(super) fn bridge_override_path(
+    spec: &PreviewSpec,
+    debug: bool,
+    dir: Option<&Path>,
+) -> Option<PathBuf> {
+    let dir = dir.filter(|_| debug)?;
+    let flat = dir.join(spec.bridge_jar);
+    if flat.is_file() {
+        return Some(flat);
+    }
+    Some(
+        dir.join("versions")
+            .join(spec.mc_version)
+            .join("build")
+            .join("libs")
+            .join(spec.bridge_jar),
+    )
+}
+
 /// Modrinth project requirement for a preview instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModSpec {
@@ -32,6 +52,21 @@ pub struct ModSpec {
     /// Fabric version compatible with `mc_version` at install time.
     pub pinned_version_id: Option<&'static str>,
     pub display_name: &'static str,
+}
+
+/// Pinned Iris (shader loader) build for a preview spec. Iris is LGPL-3.0: it is never bundled,
+/// only downloaded from Modrinth's CDN at install time (like Sodium) and verified against the
+/// pinned hashes. The build is chosen so its `fabric.mod.json` Sodium range accepts the Sodium
+/// build pinned for the same spec. It is fetched directly instead of through Modrinth's
+/// dependency resolver, which could otherwise pull in a second, different Sodium.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IrisSpec {
+    pub mod_spec: ModSpec,
+    /// Exact file name Modrinth serves (and the name written into `mods/`).
+    pub file_name: &'static str,
+    pub url: &'static str,
+    pub sha1: &'static str,
+    pub sha512: &'static str,
 }
 
 /// Complete specification for one managed replay preview instance.
@@ -50,6 +85,9 @@ pub struct PreviewSpec {
     /// omits them (e.g. Replay Mod lists `deps=[]` on Modrinth, while Fabric Replay Mod &
     /// our bridge rely on Fabric API).
     pub extra_mods: &'static [ModSpec],
+    /// Optional shader loader. `None` marks a spec for which no Iris build fits the pinned
+    /// Sodium (shaders unsupported); every current spec has one.
+    pub iris: Option<IrisSpec>,
     /// File name of the pinned Fabric API jar (from `extra_mods`) that must sit in `mods/`.
     pub fabric_api_jar: &'static str,
     pub bridge_jar: &'static str,
@@ -242,6 +280,160 @@ const SODIUM_26_4: ModSpec = ModSpec {
     display_name: "Sodium",
 };
 
+const IRIS_1_20_1: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.7.6+1.20.1
+        pinned_version_id: Some("s5eFLITc"),
+        display_name: "Iris",
+    },
+    file_name: "iris-1.7.6+mc1.20.1.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/s5eFLITc/iris-1.7.6%2Bmc1.20.1.jar",
+    sha1: "880c0b9ce38bb4997645793407c1801df83f4233",
+    sha512: "f1337b0441c31269bd3bfcb28647d521326a83e73128c1ac8d065615f8a5a4ca1e8c96a468b356584236ece5b164ec8d8a52b1878064f4e391ecf4f32885e301",
+};
+
+const IRIS_1_21_1: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.8.8+1.21.1-fabric
+        pinned_version_id: Some("zsoi0dso"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.8.8+mc1.21.1.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/zsoi0dso/iris-fabric-1.8.8%2Bmc1.21.1.jar",
+    sha1: "4e0df4011503b4b36ba69877ea7247c1a47fea00",
+    sha512: "2e6ba2ffa1e1a6799288245a7e0ac68ee8df1d41b98362189df58f535cae34fa9277801e4136633467341b7dae5be0e5c698011b480b3d91b66d3dd4f7567aa6",
+};
+
+const IRIS_26_1_2: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.10.9+26.1-fabric
+        pinned_version_id: Some("MwcLS51S"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.10.9+mc26.1.1.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/MwcLS51S/iris-fabric-1.10.9%2Bmc26.1.1.jar",
+    sha1: "c30e04509a1b284372cb9037b07714d4223ae91a",
+    sha512: "01714943b36e7b78618bf133a20da489197322e20ebc2d9858f15bb57ac198fdab23dac6c917d6239ad3fe2e7c47f53fb387d475805eb7269fbfc16e30664155",
+};
+
+const IRIS_1_21_4: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.8.8+1.21.4-fabric
+        pinned_version_id: Some("Ca054sTe"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.8.8+mc1.21.4.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/Ca054sTe/iris-fabric-1.8.8%2Bmc1.21.4.jar",
+    sha1: "54f7ab6450530bdca2ba44887b53458f78a256ef",
+    sha512: "5296c4b0c0be6d5259b985577154c02e6534818465205e6995b5229b26414b423d333199152693118a897f31312e4de051abe28df7d0dd0950c8b649e54a50a0",
+};
+
+const IRIS_1_21_5: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.8.11+1.21.5-fabric
+        pinned_version_id: Some("U6evbjd0"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.8.11+mc1.21.5.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/U6evbjd0/iris-fabric-1.8.11%2Bmc1.21.5.jar",
+    sha1: "3806a7c76347bcfd9f02b1317a5ddd1541bd24a7",
+    sha512: "f87af0c7fbfa55657b0c0424dc8f20c9c507e4330a69faa83964b9c76f493be5cb19957937de6550ed220449c3c19cb41cbcfc163a12a72b581331d1d8f2958e",
+};
+
+const IRIS_1_21_8: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.9.6+1.21.8-fabric
+        pinned_version_id: Some("Rhzf61g1"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.9.6+mc1.21.8.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/Rhzf61g1/iris-fabric-1.9.6%2Bmc1.21.8.jar",
+    sha1: "70fc97aa5eef2df2085a078ecb17d6bfce6756dd",
+    sha512: "7bbc094462fb05b008051632e944ce274ce9ad57bdcf9dd6608ed814b76e9ce530ea0ff66593ec5955899aaa46877e25e5a67dd46c4800f29419fd8c7fb531bb",
+};
+
+const IRIS_1_21_10: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.9.7+1.21.10-fabric
+        pinned_version_id: Some("a98UkgML"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.9.7+mc1.21.10.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/a98UkgML/iris-fabric-1.9.7%2Bmc1.21.10.jar",
+    sha1: "f96d48791a372edb0fa3adfc80848c4f27eae737",
+    sha512: "765837034be497b83ceef1a46dfdb305a9edf0c05762979d261b3917b6513ce25158d74252315523157bc02217354da36686479f0e09c1ae453a987fb9f8bfb3",
+};
+
+const IRIS_1_21_11: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.10.8+1.21.11-fabric
+        pinned_version_id: Some("ka9PDlsN"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.10.8+mc1.21.11.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/ka9PDlsN/iris-fabric-1.10.8%2Bmc1.21.11.jar",
+    sha1: "acfbe6d065b6c35d85c14da04d35e073363f3acf",
+    sha512: "f0cad4b6af593b6fc25738c4ef5a2b346125f9693d25a0d486858e54798d2ea87b24d1497e1bb4391729d7d9e490f42771f7fb468d4e1420e372d8643f9e2055",
+};
+
+const IRIS_26_2: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.11.4+26.2-fabric
+        pinned_version_id: Some("gxZWWnKH"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.11.4+mc26.2.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/gxZWWnKH/iris-fabric-1.11.4%2Bmc26.2.jar",
+    sha1: "bd0b24731a94b8fe164531e6345718d30ab08ed2",
+    sha512: "dee955580976aebc92373f5c2d88398ad1019b043c6254a41fe7ab8a6ca3a5ff29d58df2b22ec43a31198beb769e814658eef06fbf980066a2e2c216eeafd32a",
+};
+
+const IRIS_26_3: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.12.3+26.3-fabric
+        pinned_version_id: Some("fvZhQOqk"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.12.3+mc26.3.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/fvZhQOqk/iris-fabric-1.12.3%2Bmc26.3.jar",
+    sha1: "49a06bbc38247351712248fcca0609e3e408a7aa",
+    sha512: "c6c3017eec6cf816bd672389d0332f2d3f99f54131aaf2c0644d2f8adc9251e6391d0a2228905d6b0b021f1dcb84ef532969ec495b258150080cbfb405510b3b",
+};
+
+const IRIS_26_4: IrisSpec = IrisSpec {
+    mod_spec: ModSpec {
+        slug: "iris",
+        project_id: "YL57xq9U",
+        // Iris 1.12.4+26.4-fabric
+        pinned_version_id: Some("ZPKMScvh"),
+        display_name: "Iris",
+    },
+    file_name: "iris-fabric-1.12.4+mc26.4.jar",
+    url: "https://cdn.modrinth.com/data/YL57xq9U/versions/ZPKMScvh/iris-fabric-1.12.4%2Bmc26.4.jar",
+    sha1: "5f0fa6765538422f32fd03f8145f7fd99ea16c81",
+    sha512: "fa6d570ea23344e18ae9411fa6d15a6bd5271dead1a246ea6a65160555b399d05da444d4ee44a3f2eb1a08af4f327e38c621c57247b296deda3ed36ff7619cae",
+};
+
 /// Supported preview instance specifications matching `HexoLauncher/mc-replay-bridge`.
 pub const SPECS: &[PreviewSpec] = &[
     PreviewSpec {
@@ -261,6 +453,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Replay Mod",
         },
         extra_mods: &[FABRIC_API_1_20_1, SODIUM_1_20_1],
+        iris: Some(IRIS_1_20_1),
         fabric_api_jar: "fabric-api-0.92.13+1.20.1.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.20.1.jar",
         bridge_sha256: "d4ecfb5b47afecb1dd38a5b7fc7ae6a80d3ce221a961aa6c0ff00642e0de320c",
@@ -283,6 +476,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_1_21_1, SODIUM_1_21_1],
+        iris: Some(IRIS_1_21_1),
         fabric_api_jar: "fabric-api-0.116.19+1.21.1.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.1.jar",
         bridge_sha256: "e63fd794bce10d7265c06b7b29109b197ee6be9c7d71dcd643050387b86031b4",
@@ -305,6 +499,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_26_1_2, SODIUM_26_1_2],
+        iris: Some(IRIS_26_1_2),
         fabric_api_jar: "fabric-api-0.155.4+26.1.2.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+26.1.2.jar",
         bridge_sha256: "d6bcfce3428ea391eff3d71803e7a24f6b47d4a532d333a41af6834fdcf994a6",
@@ -327,6 +522,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_1_21_4, SODIUM_1_21_4],
+        iris: Some(IRIS_1_21_4),
         fabric_api_jar: "fabric-api-0.119.4+1.21.4.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.4.jar",
         bridge_sha256: "42814e06132ffe69ac448a0725d6c74ecb2bb07c4f0b6789135efe636a16a708",
@@ -349,6 +545,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_1_21_5, SODIUM_1_21_5],
+        iris: Some(IRIS_1_21_5),
         fabric_api_jar: "fabric-api-0.128.2+1.21.5.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.5.jar",
         bridge_sha256: "b598b9ad732e34780360fe8835f0dd5378b3de36fd43f7e874429a582da89846",
@@ -371,6 +568,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_1_21_6, SODIUM_1_21_8],
+        iris: Some(IRIS_1_21_8),
         fabric_api_jar: "fabric-api-0.128.2+1.21.6.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.6.jar",
         bridge_sha256: "adf655efe0550b5d9cda27c289c9396556201aae0ddbc8f2f53cb6e0134e4d09",
@@ -393,6 +591,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_1_21_8, SODIUM_1_21_8],
+        iris: Some(IRIS_1_21_8),
         fabric_api_jar: "fabric-api-0.136.1+1.21.8.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.8.jar",
         bridge_sha256: "dc267ad897ec9853a67debe5263719f075cdcf0ae303a0b97959bcaffeb16e73",
@@ -415,6 +614,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_1_21_10, SODIUM_1_21_10],
+        iris: Some(IRIS_1_21_10),
         fabric_api_jar: "fabric-api-0.138.4+1.21.10.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.10.jar",
         bridge_sha256: "386fdc942d9715242f3d9429d3765b665a4d744f22bc14648dc291c563465453",
@@ -437,6 +637,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_1_21_11, SODIUM_1_21_11],
+        iris: Some(IRIS_1_21_11),
         fabric_api_jar: "fabric-api-0.141.7+1.21.11.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.11.jar",
         bridge_sha256: "d7fcb28ea0614c63208844a43b3aac1248c53938ce7e1bddfa4fcdf1b159b46c",
@@ -459,6 +660,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Replay Mod",
         },
         extra_mods: &[FABRIC_API_1_21_11, SODIUM_1_21_11],
+        iris: Some(IRIS_1_21_11),
         fabric_api_jar: "fabric-api-0.141.7+1.21.11.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+1.21.11.jar",
         bridge_sha256: "d7fcb28ea0614c63208844a43b3aac1248c53938ce7e1bddfa4fcdf1b159b46c",
@@ -481,6 +683,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_26_2, SODIUM_26_2],
+        iris: Some(IRIS_26_2),
         fabric_api_jar: "fabric-api-0.161.1+26.2.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+26.2.jar",
         bridge_sha256: "18485399bfb76c92f0d76ff37c1959638fae883839e3983dcd2aee916e425970",
@@ -503,6 +706,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_26_3, SODIUM_26_3],
+        iris: Some(IRIS_26_3),
         fabric_api_jar: "fabric-api-0.169.0+26.3.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+26.3.jar",
         bridge_sha256: "1429fb51de52cd8209216d802ce33b30eedb3c7a67c3b80d99cceb8598b685be",
@@ -525,6 +729,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Replay Mod",
         },
         extra_mods: &[FABRIC_API_26_3, SODIUM_26_3],
+        iris: Some(IRIS_26_3),
         fabric_api_jar: "fabric-api-0.169.0+26.3.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+26.3.jar",
         bridge_sha256: "1429fb51de52cd8209216d802ce33b30eedb3c7a67c3b80d99cceb8598b685be",
@@ -547,6 +752,7 @@ pub const SPECS: &[PreviewSpec] = &[
             display_name: "Flashback",
         },
         extra_mods: &[FABRIC_API_26_4, SODIUM_26_4],
+        iris: Some(IRIS_26_4),
         fabric_api_jar: "fabric-api-0.169.3+26.4.jar",
         bridge_jar: "mc-replay-client-bridge-0.4.0+26.4.jar",
         bridge_sha256: "c9c69e5a915d930c908c398266da7b7029c02036c43084a44b3c827259a0b2a4",
@@ -659,6 +865,10 @@ pub struct PreviewSpecInfo {
     pub bridge_outdated: bool,
     pub running: bool,
     pub disk_size_bytes: u64,
+    /// A pinned Iris build exists for this spec.
+    pub iris_supported: bool,
+    /// The pinned Iris jar is present in the instance's `mods/` folder.
+    pub iris_installed: bool,
 }
 
 impl PreviewSpecInfo {
@@ -688,6 +898,8 @@ impl PreviewSpecInfo {
             bridge_outdated,
             running: running_spec_id == Some(spec.id),
             disk_size_bytes,
+            iris_supported: spec.iris.is_some(),
+            iris_installed: installed && super::install::is_iris_installed(base_dir, spec),
         }
     }
 }
@@ -901,5 +1113,61 @@ mod tests {
             );
         }
         assert!(!is_preview_instance_id("my-survival-pack"));
+    }
+
+    #[test]
+    fn every_iris_pin_is_exact_and_hashed() {
+        for spec in SPECS {
+            let iris = spec
+                .iris
+                .unwrap_or_else(|| panic!("{} has no pinned Iris", spec.id));
+            assert_eq!(iris.mod_spec.slug, "iris");
+            assert_eq!(iris.mod_spec.project_id, "YL57xq9U");
+            assert!(iris.mod_spec.pinned_version_id.is_some_and(|v| v.len() == 8));
+            assert!(iris.file_name.starts_with("iris-") && iris.file_name.ends_with(".jar"));
+            assert!(iris.url.starts_with("https://cdn.modrinth.com/data/YL57xq9U/versions/"));
+            assert!(iris.url.contains(iris.mod_spec.pinned_version_id.unwrap()));
+            assert_eq!(iris.sha1.len(), 40, "{}", spec.id);
+            assert!(iris.sha1.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert_eq!(iris.sha512.len(), 128, "{}", spec.id);
+            assert!(iris.sha512.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+    }
+
+    #[test]
+    fn iris_builds_target_the_spec_minecraft_version() {
+        // 1.21.6 shares the Sodium and Iris build that Modrinth publishes for 1.21.8.
+        let expect = |id: &str, version_id: &str| {
+            let iris = spec_by_id(id).unwrap().iris.unwrap();
+            assert_eq!(iris.mod_spec.pinned_version_id, Some(version_id), "{id}");
+        };
+        expect("replay-preview-replaymod-1.20.1", "s5eFLITc");
+        expect("replay-preview-flashback-1.21.1", "zsoi0dso");
+        expect("replay-preview-flashback-26.1.2", "MwcLS51S");
+        expect("replay-preview-flashback-1.21.6", "Rhzf61g1");
+        expect("replay-preview-flashback-1.21.8", "Rhzf61g1");
+        expect("replay-preview-replaymod-1.21.11", "ka9PDlsN");
+        expect("replay-preview-flashback-26.4", "ZPKMScvh");
+        // Same Minecraft version, same Iris pin regardless of backend.
+        assert_eq!(
+            spec_by_id("replay-preview-flashback-26.3").unwrap().iris,
+            spec_by_id("replay-preview-replaymod-26.3").unwrap().iris
+        );
+    }
+
+    #[test]
+    fn iris_pins_are_unique_per_minecraft_version() {
+        let mut by_mc: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+        for spec in SPECS {
+            let file = spec.iris.unwrap().file_name;
+            if let Some(prev) = by_mc.insert(spec.mc_version, file) {
+                assert_eq!(prev, file, "{}", spec.mc_version);
+            }
+        }
+        let mut files: Vec<&str> = by_mc.values().copied().collect();
+        files.sort_unstable();
+        files.dedup();
+        // 1.21.6 and 1.21.8 are the only versions that share a jar.
+        assert_eq!(files.len(), by_mc.len() - 1);
     }
 }

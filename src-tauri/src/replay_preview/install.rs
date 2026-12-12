@@ -9,7 +9,10 @@ use hexomc_lib::{
 };
 
 use super::fsutil::{fs_error, retry_on_denied};
-use super::spec::{bridge_download_url, ModSpec, PreviewSpec, PREVIEW_INSTANCE_GROUP};
+use super::spec::{
+    bridge_download_url, bridge_override_path, IrisSpec, ModSpec, PreviewSpec,
+    PREVIEW_INSTANCE_GROUP,
+};
 use crate::commands::java::{invalidate_java_scan, resolve_instance_java};
 use crate::commands::{instance_dir, minecraft_dir, validate_file_name, LoaderKind};
 use crate::error::{CmdError, CmdResult};
@@ -110,23 +113,38 @@ fn remove_stale_fabric_api(mods_dir: &Path, keep: &str) -> CmdResult<()> {
     Ok(())
 }
 
-/// Path-based check: true when the mods dir lacks the exact pinned bridge jar, or holds any
-/// other bridge jar.
-fn bridge_is_outdated_in(mods_dir: &Path, spec: &PreviewSpec) -> bool {
+fn local_bridge_jar(spec: &PreviewSpec) -> Option<PathBuf> {
+    let debug = cfg!(debug_assertions);
+    let dir = debug
+        .then(|| std::env::var_os("HEXO_REPLAY_BRIDGE_DIR"))
+        .flatten()
+        .map(PathBuf::from);
+    bridge_override_path(spec, debug, dir.as_deref())
+}
+
+/// True unless the mods dir holds only the bridge jar with the expected name and contents.
+fn bridge_is_outdated_in(mods_dir: &Path, spec: &PreviewSpec, local: Option<&Path>) -> bool {
     let jars = bridge_jars_in(mods_dir);
-    if jars.len() != 1 || jars[0].file_name().map(|n| n != spec.bridge_jar).unwrap_or(true) {
+    if jars.len() != 1 || jars[0].file_name() != Some(std::ffi::OsStr::new(spec.bridge_jar)) {
         return true;
     }
-    match sha256_file(&jars[0]) {
-        Ok(hash) => !hash.eq_ignore_ascii_case(spec.bridge_sha256),
-        Err(_) => true,
+    let Ok(installed_hash) = sha256_file(&jars[0]) else {
+        return true;
+    };
+    match local {
+        Some(path) => sha256_file(path).map_or(true, |hash| hash != installed_hash),
+        None => !installed_hash.eq_ignore_ascii_case(spec.bridge_sha256),
     }
 }
 
-/// True when the installed instance's bridge jar differs from the pinned release jar.
+/// True when the installed bridge differs from the configured local jar or release pin.
 pub fn is_bridge_outdated(base_dir: &Path, spec: &PreviewSpec) -> bool {
     match minecraft_dir(base_dir, spec.id) {
-        Ok(mc_dir) => bridge_is_outdated_in(&mc_dir.join("mods"), spec),
+        Ok(mc_dir) => bridge_is_outdated_in(
+            &mc_dir.join("mods"),
+            spec,
+            local_bridge_jar(spec).as_deref(),
+        ),
         Err(_) => false,
     }
 }
@@ -134,7 +152,7 @@ pub fn is_bridge_outdated(base_dir: &Path, spec: &PreviewSpec) -> bool {
 /// Path-based core of [`ensure_bridge_current`]. Returns `Ok(true)` when the jar was replaced.
 /// Must only be called while the instance's Java process is not running.
 fn ensure_bridge_in_dir(mods_dir: &Path, source: &Path, spec: &PreviewSpec) -> CmdResult<bool> {
-    if !bridge_is_outdated_in(mods_dir, spec) {
+    if !bridge_is_outdated_in(mods_dir, spec, None) {
         return Ok(false);
     }
     std::fs::create_dir_all(mods_dir).map_err(|e| fs_error("建立 mods 目錄", mods_dir, &e))?;
@@ -156,12 +174,52 @@ fn ensure_bridge_in_dir(mods_dir: &Path, source: &Path, spec: &PreviewSpec) -> C
     Ok(true)
 }
 
-/// Brings the instance's bridge jar up to the pinned release version (removing any old-named
+fn ensure_local_bridge_in_dir(
+    mods_dir: &Path,
+    source: &Path,
+    spec: &PreviewSpec,
+) -> CmdResult<bool> {
+    if !bridge_is_outdated_in(mods_dir, spec, Some(source)) {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(mods_dir).map_err(|e| fs_error("建立 mods 目錄", mods_dir, &e))?;
+    let dst = mods_dir.join(spec.bridge_jar);
+    let staged = mods_dir.join(format!(".bridge-{}.tmp", uuid::Uuid::new_v4()));
+    // Stage the copy before replacing the installed jar so a failed copy leaves it intact.
+    let result = retry_on_denied(|| std::fs::copy(source, &staged))
+        .map_err(|e| fs_error("複製本機橋接模組", source, &e))
+        .and_then(|_| {
+            retry_on_denied(|| std::fs::rename(&staged, &dst))
+                .map_err(|e| fs_error("替換本機橋接模組", &dst, &e))
+        });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&staged);
+    }
+    result?;
+    for old in bridge_jars_in(mods_dir)
+        .into_iter()
+        .filter(|old| old != &dst)
+    {
+        retry_on_denied(|| std::fs::remove_file(&old))
+            .map_err(|e| fs_error("移除舊橋接模組", &old, &e))?;
+    }
+    eprintln!(
+        "Using HEXO_REPLAY_BRIDGE_DIR for {}: {}",
+        spec.id,
+        source.display()
+    );
+    Ok(true)
+}
+
+/// Brings the instance's bridge jar up to date (removing any old-named
 /// bridge jars) without touching the rest of the install. Call right before launch, after any
 /// previous preview process has been stopped.
 pub async fn ensure_bridge_current(base_dir: &Path, spec: &PreviewSpec) -> CmdResult<bool> {
     let mods_dir = minecraft_dir(base_dir, spec.id)?.join("mods");
-    if !bridge_is_outdated_in(&mods_dir, spec) {
+    if let Some(local) = local_bridge_jar(spec) {
+        return ensure_local_bridge_in_dir(&mods_dir, &local, spec);
+    }
+    if !bridge_is_outdated_in(&mods_dir, spec, None) {
         return Ok(false);
     }
     let cached = fetch_bridge_jar(base_dir, spec).await?;
@@ -370,10 +428,14 @@ pub async fn install_preview_instance(
         )));
     }
 
-    // 5. Fetch pinned bridge jar (from cache or GitHub Releases) and install with SHA-256 verification.
+    // 5. Install the local debug bridge or fetch and verify the pinned release jar.
     on_progress(95, 100, "正在下載並安裝預覽橋接模組…");
-    let bridge_src = fetch_bridge_jar(base_dir, spec).await?;
-    ensure_bridge_in_dir(&mods_dir, &bridge_src, spec)?;
+    if let Some(local) = local_bridge_jar(spec) {
+        ensure_local_bridge_in_dir(&mods_dir, &local, spec)?;
+    } else {
+        let bridge_src = fetch_bridge_jar(base_dir, spec).await?;
+        ensure_bridge_in_dir(&mods_dir, &bridge_src, spec)?;
+    }
 
     on_progress(100, 100, "預覽實例安裝完成");
     Ok(())
@@ -449,6 +511,276 @@ async fn install_mod_spec(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Iris (shader loader)
+// ---------------------------------------------------------------------------
+
+fn is_iris_jar_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("iris-") && lower.ends_with(".jar")
+}
+
+/// Lists every `iris-*.jar` in `mods_dir`.
+fn iris_jars_in(mods_dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(mods_dir)
+        .ok()
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| is_iris_jar_name(&e.file_name().to_string_lossy()))
+                .map(|e| e.path())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn sha512_hex(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha512};
+    let bytes = std::fs::read(path)?;
+    Ok(format!("{:x}", Sha512::digest(&bytes)))
+}
+
+/// True when `mods_dir` holds exactly the pinned Iris jar (matching SHA-512) and no other Iris jar.
+fn iris_current_in(mods_dir: &Path, iris: &IrisSpec) -> bool {
+    let jars = iris_jars_in(mods_dir);
+    if jars.len() != 1 || jars[0].file_name().map(|n| n != iris.file_name).unwrap_or(true) {
+        return false;
+    }
+    sha512_hex(&jars[0]).is_ok_and(|h| h.eq_ignore_ascii_case(iris.sha512))
+}
+
+/// True when the instance's `mods/` folder holds the pinned Iris jar of `spec`.
+pub fn is_iris_installed(base_dir: &Path, spec: &PreviewSpec) -> bool {
+    let Some(iris) = spec.iris.as_ref() else {
+        return false;
+    };
+    match minecraft_dir(base_dir, spec.id) {
+        Ok(mc_dir) => mc_dir.join("mods").join(iris.file_name).is_file(),
+        Err(_) => false,
+    }
+}
+
+/// True when the instance's Iris state differs from `enabled` (so [`sync_iris`] has work to do).
+pub fn iris_needs_sync(base_dir: &Path, spec: &PreviewSpec, enabled: bool) -> bool {
+    let Ok(mc_dir) = minecraft_dir(base_dir, spec.id) else {
+        return false;
+    };
+    let mods_dir = mc_dir.join("mods");
+    match (enabled, spec.iris.as_ref()) {
+        (true, Some(iris)) => !iris_current_in(&mods_dir, iris),
+        (true, None) => false,
+        (false, _) => !iris_jars_in(&mods_dir).is_empty(),
+    }
+}
+
+/// Deletes every `iris-*.jar` in `mods_dir`; returns how many were removed.
+fn remove_iris_jars(mods_dir: &Path) -> CmdResult<usize> {
+    let mut removed = 0;
+    for path in iris_jars_in(mods_dir) {
+        retry_on_denied(|| std::fs::remove_file(&path))
+            .map_err(|e| fs_error("移除 Iris", &path, &e))?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
+/// Core of the Iris install: downloads the pinned jar through `downloader(url, tmp, sha1)`,
+/// verifies its SHA-512, removes any other Iris jar and moves the verified jar into place.
+/// Returns `Ok(false)` when the exact pinned jar was already there.
+async fn install_iris_with<F, Fut>(
+    mods_dir: &Path,
+    iris: &IrisSpec,
+    downloader: F,
+) -> CmdResult<bool>
+where
+    F: FnOnce(String, PathBuf, String) -> Fut,
+    Fut: std::future::Future<Output = CmdResult<()>>,
+{
+    validate_file_name(iris.file_name)?;
+    if iris_current_in(mods_dir, iris) {
+        return Ok(false);
+    }
+    tokio::fs::create_dir_all(mods_dir)
+        .await
+        .map_err(|e| fs_error("建立 mods 目錄", mods_dir, &e))?;
+    let tmp = mods_dir.join(format!(".{}.tmp-{}", iris.file_name, uuid::Uuid::new_v4()));
+    if let Err(err) = downloader(iris.url.to_string(), tmp.clone(), iris.sha1.to_string()).await {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(err);
+    }
+    let actual = match sha512_hex(&tmp) {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(fs_error("讀取下載的 Iris", &tmp, &e));
+        }
+    };
+    if !actual.eq_ignore_ascii_case(iris.sha512) {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(CmdError::launcher(format!(
+            "下載的 Iris {} 雜湊驗證失敗",
+            iris.file_name
+        )));
+    }
+    if let Err(err) = remove_iris_jars(mods_dir) {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(err);
+    }
+    let dst = mods_dir.join(iris.file_name);
+    if let Err(e) = retry_on_denied(|| std::fs::rename(&tmp, &dst)) {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(fs_error("安裝 Iris", &dst, &e));
+    }
+    Ok(true)
+}
+
+/// Brings the instance's Iris jar in line with `enabled`: installs (download + hash check) the
+/// pinned build into `mods/` or removes every Iris jar. Returns `Ok(true)` when anything changed.
+/// Must only be called while the instance's Java process is not running.
+pub async fn sync_iris(base_dir: &Path, spec: &PreviewSpec, enabled: bool) -> CmdResult<bool> {
+    let mods_dir = minecraft_dir(base_dir, spec.id)?.join("mods");
+    match (enabled, spec.iris.as_ref()) {
+        (true, Some(iris)) => {
+            install_iris_with(&mods_dir, iris, |url, tmp, sha1| async move {
+                let task = DownloadTask::new(&url, &tmp).with_sha1(&sha1);
+                download_file(&task)
+                    .await
+                    .map_err(|e| CmdError::launcher(format!("下載 Iris 失敗：{e}")))
+            })
+            .await
+        }
+        (true, None) => Err(CmdError::launcher(format!(
+            "{} 沒有可用的 Iris 版本",
+            spec.display_name()
+        ))),
+        (false, _) => Ok(remove_iris_jars(&mods_dir)? > 0),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shader pack import
+// ---------------------------------------------------------------------------
+
+/// Validated source for one shader pack import.
+#[derive(Debug, PartialEq, Eq)]
+enum PackSource {
+    Zip(PathBuf),
+    Dir(PathBuf),
+}
+
+/// Accepts only existing `.zip` files and directories (symlinks are rejected).
+fn classify_shaderpack(path: &Path) -> CmdResult<PackSource> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| fs_error("讀取光影包", path, &e))?;
+    if meta.file_type().is_symlink() {
+        return Err(CmdError::launcher(format!(
+            "不接受符號連結：{}",
+            path.display()
+        )));
+    }
+    if meta.is_dir() {
+        return Ok(PackSource::Dir(path.to_path_buf()));
+    }
+    let is_zip = meta.is_file()
+        && path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    if is_zip {
+        Ok(PackSource::Zip(path.to_path_buf()))
+    } else {
+        Err(CmdError::launcher(format!(
+            "光影包必須是 .zip 檔或資料夾：{}",
+            path.display()
+        )))
+    }
+}
+
+/// Picks `name`, or `stem (2).ext`, `stem (3).ext`… when it already exists in `dir`.
+fn unique_name_in(dir: &Path, name: &str, is_dir: bool) -> String {
+    if !dir.join(name).exists() {
+        return name.to_string();
+    }
+    let (stem, ext) = match (is_dir, name.rsplit_once('.')) {
+        (false, Some((stem, ext))) if !stem.is_empty() => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    (2..)
+        .map(|n| format!("{stem} ({n}){ext}"))
+        .find(|candidate| !dir.join(candidate).exists())
+        .expect("unbounded counter always finds a free name")
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> CmdResult<()> {
+    std::fs::create_dir_all(dst).map_err(|e| fs_error("建立光影包資料夾", dst, &e))?;
+    for entry in std::fs::read_dir(src).map_err(|e| fs_error("讀取光影包資料夾", src, &e))? {
+        let entry = entry.map_err(|e| fs_error("讀取光影包資料夾", src, &e))?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let ty = entry
+            .file_type()
+            .map_err(|e| fs_error("讀取光影包檔案", &from, &e))?;
+        if ty.is_symlink() {
+            continue;
+        }
+        if ty.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else if ty.is_file() {
+            std::fs::copy(&from, &to).map_err(|e| fs_error("複製光影包檔案", &from, &e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies the chosen shader packs (`.zip` files or folders) into `shaderpacks_dir`, creating it.
+/// Every source is validated before anything is copied; an existing name is never overwritten
+/// (a ` (2)` suffix is added instead). Returns the names written, in input order.
+pub fn import_shaderpacks(shaderpacks_dir: &Path, sources: &[PathBuf]) -> CmdResult<Vec<String>> {
+    if sources.is_empty() {
+        return Err(CmdError::launcher("沒有選擇任何光影包"));
+    }
+    let mut validated = Vec::with_capacity(sources.len());
+    for path in sources {
+        let kind = classify_shaderpack(path)?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .ok_or_else(|| CmdError::launcher(format!("無效的光影包路徑：{}", path.display())))?;
+        validate_file_name(&name)?;
+        if let PackSource::Dir(dir) = &kind {
+            // Refuse to copy a folder into itself (e.g. the shaderpacks folder or one of its parents).
+            if let (Ok(src), Ok(dst)) = (dir.canonicalize(), shaderpacks_dir.canonicalize()) {
+                if dst.starts_with(&src) {
+                    return Err(CmdError::launcher(format!(
+                        "無法匯入包含目標資料夾的路徑：{}",
+                        dir.display()
+                    )));
+                }
+            }
+        }
+        validated.push((kind, name));
+    }
+
+    std::fs::create_dir_all(shaderpacks_dir)
+        .map_err(|e| fs_error("建立 shaderpacks 資料夾", shaderpacks_dir, &e))?;
+    let mut written = Vec::with_capacity(validated.len());
+    for (kind, name) in validated {
+        match kind {
+            PackSource::Zip(src) => {
+                let final_name = unique_name_in(shaderpacks_dir, &name, false);
+                let dst = shaderpacks_dir.join(&final_name);
+                std::fs::copy(&src, &dst).map_err(|e| fs_error("複製光影包", &src, &e))?;
+                written.push(final_name);
+            }
+            PackSource::Dir(src) => {
+                let final_name = unique_name_in(shaderpacks_dir, &name, true);
+                copy_dir_recursive(&src, &shaderpacks_dir.join(&final_name))?;
+                written.push(final_name);
+            }
+        }
+    }
+    Ok(written)
+}
+
 /// Removes an installed managed preview instance directory completely.
 pub async fn remove_preview_instance(base_dir: &Path, spec: &PreviewSpec) -> CmdResult<()> {
     let dir = instance_dir(base_dir, spec.id)?;
@@ -519,6 +851,172 @@ mod tests {
         std::fs::write(mods_dir.join(spec.fabric_api_jar), b"fake").unwrap();
         std::fs::write(mods_dir.join("sodium.jar"), b"fake").unwrap();
         mods_dir
+    }
+
+    fn test_iris(bytes: &[u8]) -> IrisSpec {
+        use sha2::{Digest, Sha512};
+        let sha512: &'static str = Box::leak(format!("{:x}", Sha512::digest(bytes)).into_boxed_str());
+        IrisSpec {
+            sha512,
+            ..spec_by_id("replay-preview-flashback-26.1.2").unwrap().iris.unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn iris_install_verifies_hash_and_replaces_stale_jars() {
+        let base = temp_base("iris-install");
+        let mods = base.join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("iris-fabric-0.0.1+old.jar"), b"old").unwrap();
+        std::fs::write(mods.join("sodium.jar"), b"keep").unwrap();
+        let iris = test_iris(b"iris-bytes");
+
+        let changed = install_iris_with(&mods, &iris, |_url, tmp, _sha1| async move {
+            std::fs::write(&tmp, b"iris-bytes").unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(changed);
+        assert_eq!(std::fs::read(mods.join(iris.file_name)).unwrap(), b"iris-bytes");
+        assert!(!mods.join("iris-fabric-0.0.1+old.jar").exists());
+        assert!(mods.join("sodium.jar").exists());
+        assert_eq!(std::fs::read_dir(&mods).unwrap().count(), 2, "no temp files left");
+
+        // Already current: the downloader must not run.
+        let again = install_iris_with(&mods, &iris, |_u, _t, _s| async move {
+            panic!("must not download when the pinned jar is present")
+        })
+        .await
+        .unwrap();
+        assert!(!again);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn iris_install_rejects_bad_hash_and_keeps_existing_jars() {
+        let base = temp_base("iris-badhash");
+        let mods = base.join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("iris-fabric-0.0.1+old.jar"), b"old").unwrap();
+        let iris = test_iris(b"expected");
+
+        let err = install_iris_with(&mods, &iris, |_u, tmp, _s| async move {
+            std::fs::write(&tmp, b"tampered").unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+        assert!(err.message.contains("雜湊驗證失敗"));
+        assert!(mods.join("iris-fabric-0.0.1+old.jar").exists());
+        assert!(!mods.join(iris.file_name).exists());
+        assert_eq!(std::fs::read_dir(&mods).unwrap().count(), 1, "temp file cleaned up");
+
+        let err = install_iris_with(&mods, &iris, |_u, _t, _s| async move {
+            Err(CmdError::launcher("offline"))
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err.message, "offline");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn iris_removal_only_touches_iris_jars() {
+        let base = temp_base("iris-remove");
+        let mods = base.join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        for name in ["iris-fabric-1.8.8+mc1.21.1.jar", "Iris-1.7.6.jar", "sodium-fabric.jar", "irisx.jar", "notes.txt"] {
+            std::fs::write(mods.join(name), b"x").unwrap();
+        }
+        assert_eq!(remove_iris_jars(&mods).unwrap(), 2);
+        let mut left: Vec<String> = std::fs::read_dir(&mods)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["irisx.jar", "notes.txt", "sodium-fabric.jar"]);
+        assert_eq!(remove_iris_jars(&mods).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn iris_installed_flag_follows_pinned_file_name() {
+        let base = temp_base("iris-flag");
+        let spec = spec_by_id("replay-preview-flashback-26.1.2").unwrap();
+        let mods_dir = setup_instance(&base, spec);
+        assert!(!is_iris_installed(&base, spec));
+        std::fs::write(mods_dir.join("iris-fabric-9.9.9+other.jar"), b"x").unwrap();
+        assert!(!is_iris_installed(&base, spec));
+        std::fs::write(mods_dir.join(spec.iris.unwrap().file_name), b"x").unwrap();
+        assert!(is_iris_installed(&base, spec));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn shaderpack_import_copies_zips_and_folders_without_overwriting() {
+        let base = temp_base("packs");
+        let src = base.join("src");
+        std::fs::create_dir_all(src.join("MyPack/shaders")).unwrap();
+        std::fs::write(src.join("MyPack/shaders/final.fsh"), b"void main(){}").unwrap();
+        std::fs::write(src.join("Fancy.zip"), b"zip-1").unwrap();
+        std::fs::write(src.join("UPPER.ZIP"), b"zip-2").unwrap();
+        let dst = base.join("inst/.minecraft/shaderpacks");
+
+        let names = import_shaderpacks(
+            &dst,
+            &[src.join("Fancy.zip"), src.join("MyPack"), src.join("UPPER.ZIP")],
+        )
+        .unwrap();
+        assert_eq!(names, ["Fancy.zip", "MyPack", "UPPER.ZIP"]);
+        assert_eq!(std::fs::read(dst.join("Fancy.zip")).unwrap(), b"zip-1");
+        assert_eq!(
+            std::fs::read(dst.join("MyPack/shaders/final.fsh")).unwrap(),
+            b"void main(){}"
+        );
+
+        // Second import never overwrites: suffixes instead.
+        std::fs::write(src.join("Fancy.zip"), b"zip-new").unwrap();
+        let names = import_shaderpacks(&dst, &[src.join("Fancy.zip"), src.join("MyPack")]).unwrap();
+        assert_eq!(names, ["Fancy (2).zip", "MyPack (2)"]);
+        assert_eq!(std::fs::read(dst.join("Fancy.zip")).unwrap(), b"zip-1");
+        assert_eq!(std::fs::read(dst.join("Fancy (2).zip")).unwrap(), b"zip-new");
+        let names = import_shaderpacks(&dst, &[src.join("Fancy.zip")]).unwrap();
+        assert_eq!(names, ["Fancy (3).zip"]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn shaderpack_import_refuses_other_files_and_copies_nothing() {
+        let base = temp_base("packs-bad");
+        let src = base.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("ok.zip"), b"zip").unwrap();
+        std::fs::write(src.join("evil.jar"), b"jar").unwrap();
+        std::fs::write(src.join("noext"), b"x").unwrap();
+        let dst = base.join("shaderpacks");
+
+        let err = import_shaderpacks(&dst, &[src.join("ok.zip"), src.join("evil.jar")]).unwrap_err();
+        assert!(err.message.contains("evil.jar"));
+        assert!(!dst.exists(), "nothing is created when validation fails");
+        assert!(import_shaderpacks(&dst, &[src.join("noext")]).is_err());
+        assert!(import_shaderpacks(&dst, &[src.join("missing.zip")]).is_err());
+        assert!(import_shaderpacks(&dst, &[]).is_err());
+        // A folder named like a zip is still a folder and is accepted.
+        std::fs::create_dir_all(src.join("dir.jar")).unwrap();
+        assert_eq!(import_shaderpacks(&dst, &[src.join("dir.jar")]).unwrap(), ["dir.jar"]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn shaderpack_import_refuses_folder_containing_destination() {
+        let base = temp_base("packs-self");
+        let dst = base.join("inst/shaderpacks");
+        std::fs::create_dir_all(&dst).unwrap();
+        let err = import_shaderpacks(&dst, &[base.join("inst")]).unwrap_err();
+        assert!(err.message.contains("包含目標資料夾"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -623,6 +1121,42 @@ mod tests {
         assert!(hash.eq_ignore_ascii_case(spec.bridge_sha256));
         assert!(!is_bridge_outdated(&base, &spec));
         assert!(mods_dir.join("Flashback.jar").is_file());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn debug_bridge_override_prefers_flat_jar_and_tracks_local_contents() {
+        let base = temp_base("ensure-local");
+        let spec = spec_with_test_sha("replay-preview-flashback-26.1.2");
+        let mods_dir = setup_instance(&base, &spec);
+        let installed = mods_dir.join(spec.bridge_jar);
+        std::fs::write(&installed, TEST_BRIDGE_BYTES).unwrap();
+
+        let nested = base.join("versions/26.1.2/build/libs").join(spec.bridge_jar);
+        std::fs::create_dir_all(nested.parent().unwrap()).unwrap();
+        std::fs::write(&nested, b"nested local build").unwrap();
+        assert_eq!(bridge_override_path(&spec, true, Some(&base)), Some(nested));
+
+        let flat = base.join(spec.bridge_jar);
+        std::fs::write(&flat, b"flat local build").unwrap();
+        assert_eq!(bridge_override_path(&spec, false, Some(&base)), None);
+        assert_eq!(bridge_override_path(&spec, true, None), None);
+        let local = bridge_override_path(&spec, true, Some(&base)).unwrap();
+        assert_eq!(local, flat);
+        assert!(bridge_is_outdated_in(&mods_dir, &spec, Some(&local)));
+        assert!(ensure_local_bridge_in_dir(&mods_dir, &local, &spec).unwrap());
+        assert_eq!(std::fs::read(&installed).unwrap(), b"flat local build");
+        assert!(!bridge_is_outdated_in(&mods_dir, &spec, Some(&local)));
+        assert!(!ensure_local_bridge_in_dir(&mods_dir, &local, &spec).unwrap());
+        assert!(bridge_is_outdated_in(&mods_dir, &spec, None));
+
+        std::fs::write(&local, b"rebuilt local bridge").unwrap();
+        assert!(bridge_is_outdated_in(&mods_dir, &spec, Some(&local)));
+        assert!(ensure_local_bridge_in_dir(&mods_dir, &local, &spec).unwrap());
+        std::fs::remove_file(&local).unwrap();
+        assert!(ensure_local_bridge_in_dir(&mods_dir, &local, &spec).is_err());
+        assert_eq!(std::fs::read(&installed).unwrap(), b"rebuilt local bridge");
 
         let _ = std::fs::remove_dir_all(&base);
     }

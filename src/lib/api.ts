@@ -84,6 +84,8 @@ export interface ReplayPreviewConfig {
 	mode: ReplayPreviewMode;
 	idleTimeoutMinutes: number;
 	manualClients: ManualPreviewClient[];
+	/** Keep Iris (shader loader) in the managed preview instances. */
+	installIris: boolean;
 }
 
 export interface LauncherConfig {
@@ -1689,6 +1691,8 @@ export interface PreviewSpecInfo {
 	installed: boolean;
 	running: boolean;
 	diskSizeBytes: number;
+	irisSupported: boolean;
+	irisInstalled: boolean;
 }
 
 export type ReplayPreviewPhase =
@@ -1752,6 +1756,16 @@ export const replayPreviewStop = () => invoke<void>('replay_preview_stop');
 
 export const replayPreviewRemove = (specId: string) =>
 	invoke<void>('replay_preview_remove', { specId });
+
+/** Adds Iris to an installed preview instance (and turns the setting on); restarts a running client. */
+export const replayPreviewInstallShaders = (specId: string) =>
+	invoke<void>('replay_preview_install_shaders', { specId });
+
+/** Copies shader pack zips / folders into the instance; resolves to the names written. */
+export const replayPreviewImportShaderpacks = (specId: string, paths: string[]) =>
+	invoke<string[]>('replay_preview_import_shaderpacks', { specId, paths });
+
+export const revealPath = (path: string) => invoke<void>('replay_reveal_path', { path });
 
 export const onReplayPreviewState = (handler: (phase: ReplayPreviewPhase) => void) =>
 	listen<ReplayPreviewPhase>('nolauncher://replay-preview-state', (event) =>
