@@ -145,7 +145,7 @@
 		<label class="flex items-center gap-2 text-muted">
 			{m.common_version()}
 			<Select bind:value={loaderVersion} disabled={loadingLoader}>
-				{#each loaderVersions.slice(0, 60) as v (v)}
+				{#each loaderVersions as v (v)}
 					<option value={v}>{v}</option>
 				{:else}
 					<option value="">{loadingLoader ? m.common_loading() : m.version_no_available()}</option>
