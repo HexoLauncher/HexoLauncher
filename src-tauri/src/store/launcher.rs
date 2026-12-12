@@ -163,6 +163,8 @@ pub struct ReplayPreviewConfig {
     pub mode: ReplayPreviewMode,
     pub idle_timeout_minutes: u32,
     pub manual_clients: Vec<ManualPreviewClient>,
+    /// Keep Iris (shader loader) in the managed preview instances' `mods/` folder.
+    pub install_iris: bool,
 }
 
 impl Default for ReplayPreviewConfig {
@@ -171,6 +173,7 @@ impl Default for ReplayPreviewConfig {
             mode: ReplayPreviewMode::Auto,
             idle_timeout_minutes: 5,
             manual_clients: Vec::new(),
+            install_iris: false,
         }
     }
 }

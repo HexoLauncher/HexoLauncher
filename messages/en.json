@@ -1485,5 +1485,11 @@
 	"replay_preview_hide_log": "Hide log",
 	"replay_preview_dismiss": "Dismiss",
 	"replay_preview_panel_install_required": "Preview client {name} needs to be installed; click the button above to install.",
-	"replay_preview_panel_auto_idle": "Preview client is managed automatically by the launcher. Open a recording to start it and show the live view."
+	"replay_preview_panel_auto_idle": "Preview client is managed automatically by the launcher. Open a recording to start it and show the live view.",
+	"settings_replay_preview_iris": "Install Iris in preview clients (shaders)",
+	"settings_replay_preview_iris_hint": "Downloads Iris (LGPL-3.0) from Modrinth into the managed preview instances so shader packs render in the preview. Turning it off removes the jar again; a running preview client restarts.",
+	"replay_shaders_installed": "Iris installed; the preview client is restarting",
+	"replay_shaders_imported": "Imported {count} shader pack(s)",
+	"replay_shaders_pick_title": "Choose shader packs (.zip)",
+	"replay_shaders_no_spec": "No preview client is active yet; open a recording first"
 }

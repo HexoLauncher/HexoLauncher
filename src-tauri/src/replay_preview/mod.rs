@@ -27,7 +27,10 @@ use crate::store::now_secs;
 
 use self::config::{offline_uuid, pick_free_port, write_bridge_properties, PREVIEW_PLAYER_NAME, RESERVED_MANUAL_PORTS};
 use self::idle::{IdleTimer, SystemClock};
-use self::install::{ensure_bridge_current, install_preview_instance, is_spec_installed, remove_preview_instance};
+use self::install::{
+    ensure_bridge_current, import_shaderpacks, install_preview_instance, iris_needs_sync,
+    is_spec_installed, remove_preview_instance, sync_iris,
+};
 use self::orphan::{clear_orphan_record, clear_orphan_record_sync, save_orphan_record, OrphanRecord};
 use self::spec::{
     effective_memory_mb, resolve_spec, spec_by_id, supported_versions_summary, PreviewSpec,
@@ -151,6 +154,8 @@ struct ManagerInner {
     phase: ReplayPreviewPhase,
     idle: IdleTimer<SystemClock>,
     registry: Option<PreviewRegistry>,
+    /// Last applied `ReplayPreviewConfig::install_iris`, to detect changes on config save.
+    iris_enabled: bool,
 }
 
 impl Default for ManagerInner {
@@ -166,6 +171,7 @@ impl Default for ManagerInner {
             phase: ReplayPreviewPhase::Idle,
             idle: IdleTimer::new(SystemClock),
             registry: None,
+            iris_enabled: false,
         }
     }
 }
@@ -190,6 +196,7 @@ impl ReplayPreviewManager {
             inner.registry = Some(registry.clone());
             inner.mode = config.mode;
             inner.idle_timeout_minutes = config.idle_timeout_minutes;
+            inner.iris_enabled = config.install_iris;
         }
         self.apply_config(app, config);
     }
@@ -197,9 +204,11 @@ impl ReplayPreviewManager {
     /// Applies updated `ReplayPreviewConfig` immediately (switching Auto <-> Manual or
     /// updating idle shutdown minutes).
     pub fn apply_config(&self, app: &AppHandle, config: &ReplayPreviewConfig) {
-        let (registry, should_stop, idle_rearm) = {
+        let (registry, should_stop, idle_rearm, iris_changed) = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let prev_mode = inner.mode;
+            let iris_changed = inner.iris_enabled != config.install_iris;
+            inner.iris_enabled = config.install_iris;
             inner.mode = config.mode;
             inner.idle_timeout_minutes = config.idle_timeout_minutes;
 
@@ -212,8 +221,16 @@ impl ReplayPreviewManager {
             } else {
                 None
             };
-            (inner.registry.clone(), should_stop, idle_rearm)
+            (inner.registry.clone(), should_stop, idle_rearm, iris_changed)
         };
+
+        if iris_changed {
+            // Add or remove the Iris jar of every installed instance (restarting a running one).
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                app.state::<ReplayPreviewManager>().apply_iris_all(&app).await;
+            });
+        }
 
         if should_stop {
             self.stop_running_sync(app);
@@ -475,7 +492,8 @@ impl ReplayPreviewManager {
         spec: &'static PreviewSpec,
         need: PreviewNeed,
     ) -> CmdResult<()> {
-        let base_dir = LauncherConfig::load().await?.base_dir()?;
+        let launcher = LauncherConfig::load().await?;
+        let base_dir = launcher.base_dir()?;
         if !is_spec_installed(&base_dir, spec) {
             return Err(CmdError::launcher(format!(
                 "預覽實例 {} 尚未安裝",
@@ -489,6 +507,13 @@ impl ReplayPreviewManager {
 
         // Nothing is running for this spec now, so it is safe to swap the bridge jar in place.
         ensure_bridge_current(&base_dir, spec).await?;
+
+        // Same for Iris: add or drop it according to the user setting. A failed download only
+        // costs the shader support, never the preview itself.
+        let want_iris = launcher.replay_preview.install_iris && spec.iris.is_some();
+        if let Err(err) = sync_iris(&base_dir, spec, want_iris).await {
+            eprintln!("預覽客戶端 Iris 設定失敗（{}）：{}", spec.id, err.message);
+        }
 
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         {
@@ -840,6 +865,77 @@ impl ReplayPreviewManager {
         }
     }
 
+    /// Brings Iris of one installed instance in line with the `install_iris` setting. A running
+    /// client is stopped for the file change and started again afterwards. Returns whether the
+    /// instance's mods folder changed.
+    async fn apply_iris_spec(&self, app: &AppHandle, spec: &'static PreviewSpec) -> CmdResult<bool> {
+        let launcher = LauncherConfig::load().await?;
+        let base_dir = launcher.base_dir()?;
+        let enabled = launcher.replay_preview.install_iris;
+        if !is_spec_installed(&base_dir, spec) {
+            return Err(CmdError::launcher(format!(
+                "預覽實例 {} 尚未安裝",
+                spec.display_name()
+            )));
+        }
+        if !iris_needs_sync(&base_dir, spec, enabled) {
+            return Ok(false);
+        }
+        let (was_active, registry, need) = {
+            let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if inner.installing_spec == Some(spec.id) {
+                return Err(CmdError::launcher("預覽客戶端正在安裝中，請稍後再試"));
+            }
+            let active = inner.running.as_ref().is_some_and(|r| r.spec.id == spec.id)
+                || inner.starting_spec == Some(spec.id);
+            (active, inner.registry.clone(), inner.pending_need.clone())
+        };
+        if was_active {
+            self.stop_running_and_wait(app).await;
+        }
+        let result = sync_iris(&base_dir, spec, enabled && spec.iris.is_some()).await;
+        if was_active && launcher.replay_preview.mode == ReplayPreviewMode::Auto {
+            if let Some(registry) = registry {
+                let need = need.unwrap_or_else(|| spec.as_need());
+                let _ = self.start_spec(app, registry, spec, need).await;
+            }
+        }
+        result
+    }
+
+    /// Applies the `install_iris` setting to every installed preview instance.
+    async fn apply_iris_all(&self, app: &AppHandle) {
+        for spec in SPECS {
+            if let Err(err) = self.apply_iris_spec(app, spec).await {
+                eprintln!("預覽客戶端 Iris 更新失敗（{}）：{}", spec.id, err.message);
+            }
+        }
+    }
+
+    /// Turns shader support on: persists the setting, then downloads Iris into the already
+    /// installed instance `spec_id` and restarts its client if it is running.
+    pub async fn install_shaders(&self, app: &AppHandle, spec_id: &str) -> CmdResult<()> {
+        let spec = spec_by_id(spec_id)
+            .ok_or_else(|| CmdError::launcher(format!("未知的預覽客戶端規格：{spec_id}")))?;
+        if spec.iris.is_none() {
+            return Err(CmdError::launcher(format!(
+                "{} 沒有可用的 Iris 版本",
+                spec.display_name()
+            )));
+        }
+        let mut launcher = LauncherConfig::load().await?;
+        if !launcher.replay_preview.install_iris {
+            launcher.replay_preview.install_iris = true;
+            launcher.save().await?;
+        }
+        {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.iris_enabled = true;
+        }
+        self.apply_iris_spec(app, spec).await?;
+        Ok(())
+    }
+
     /// Removes an installed preview instance (stopping it first if active).
     pub async fn remove_spec(&self, app: &AppHandle, spec_id: &str) -> CmdResult<()> {
         let spec = spec_by_id(spec_id)
@@ -1122,9 +1218,92 @@ pub async fn replay_preview_remove(
     state.remove_spec(&app, &spec_id).await
 }
 
+#[tauri::command]
+pub async fn replay_preview_install_shaders(
+    app: AppHandle,
+    state: tauri::State<'_, ReplayPreviewManager>,
+    spec_id: String,
+) -> CmdResult<()> {
+    state.install_shaders(&app, &spec_id).await
+}
+
+/// Copies shader pack zips / folders into the instance's `shaderpacks` folder; returns the
+/// names written (a ` (2)` style suffix is added instead of overwriting).
+#[tauri::command]
+pub async fn replay_preview_import_shaderpacks(
+    spec_id: String,
+    paths: Vec<String>,
+) -> CmdResult<Vec<String>> {
+    let spec = spec_by_id(&spec_id)
+        .ok_or_else(|| CmdError::launcher(format!("未知的預覽客戶端規格：{spec_id}")))?;
+    let base_dir = LauncherConfig::load().await?.base_dir()?;
+    if !is_spec_installed(&base_dir, spec) {
+        return Err(CmdError::launcher(format!(
+            "預覽實例 {} 尚未安裝",
+            spec.display_name()
+        )));
+    }
+    let dir = minecraft_dir(&base_dir, spec.id)?.join("shaderpacks");
+    let sources: Vec<std::path::PathBuf> = paths.into_iter().map(Into::into).collect();
+    tokio::task::spawn_blocking(move || import_shaderpacks(&dir, &sources))
+        .await
+        .map_err(|e| CmdError::launcher(format!("匯入光影包失敗：{e}")))?
+}
+
+/// Builds the raw `/select,"<path>"` argument for Explorer. The path is quoted by hand because
+/// Rust's normal argument quoting leaves `/select,C:\a b` split at the space, so Explorer
+/// would ignore it and open its default folder.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn explorer_select_arg(path: &Path) -> String {
+    format!("/select,\"{}\"", path.display())
+}
+
+/// Shows `path` in the OS file manager (selecting it when it is a file).
+#[tauri::command]
+pub fn replay_reveal_path(path: String) -> CmdResult<()> {
+    let target = std::path::PathBuf::from(&path);
+    if !target.exists() {
+        return Err(CmdError::launcher(format!("找不到路徑：{path}")));
+    }
+    #[cfg(target_os = "windows")]
+    if target.is_file() {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer")
+            .raw_arg(explorer_select_arg(&target))
+            .spawn()
+            .map_err(|e| CmdError::launcher(format!("無法開啟檔案總管：{e}")))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    if target.is_file() {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| CmdError::launcher(format!("無法開啟 Finder：{e}")))?;
+        return Ok(());
+    }
+    let dir = if target.is_file() {
+        target.parent().map(Path::to_path_buf).unwrap_or(target)
+    } else {
+        target
+    };
+    open::that(&dir).map_err(|e| CmdError::launcher(format!("無法開啟資料夾：{e}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explorer_select_arg_quotes_paths_with_spaces() {
+        let arg = explorer_select_arg(Path::new(r"C:\Users\My Name\Videos\my clip.mp4"));
+        assert_eq!(arg, r#"/select,"C:\Users\My Name\Videos\my clip.mp4""#);
+        assert_eq!(
+            explorer_select_arg(Path::new(r"D:\out\clip.mp4")),
+            r#"/select,"D:\out\clip.mp4""#
+        );
+    }
 
     #[test]
     fn manual_clients_table_prefers_custom_and_falls_back_to_defaults() {

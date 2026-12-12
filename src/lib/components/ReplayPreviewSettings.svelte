@@ -1,6 +1,18 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Button, Dialog, Field, Group, Pill, Select, Spinner, Table, TableBox, TextInput } from '$lib/ui';
+	import {
+		Button,
+		Dialog,
+		Field,
+		Group,
+		Pill,
+		Select,
+		Spinner,
+		Switch,
+		Table,
+		TableBox,
+		TextInput
+	} from '$lib/ui';
 	import * as api from '$lib/api';
 	import type {
 		ManualPreviewClient,
@@ -149,6 +161,13 @@
 	</p>
 
 	{#if replayPreview.mode === 'auto'}
+		<Switch
+			label={m.settings_replay_preview_iris()}
+			bind:checked={replayPreview.installIris}
+			onchange={() => save(true)}
+		/>
+		<p class="px-0.5 pb-1 leading-[1.7] text-faint">{m.settings_replay_preview_iris_hint()}</p>
+
 		<Field label={m.settings_replay_preview_idle_timeout()} for="rp-idle">
 			<div class="flex items-center gap-2">
 				<TextInput

@@ -40,7 +40,7 @@ export function defaultConfig(): LauncherConfig {
 		api: { curseforgeApiKey: '' },
 		schematics: { sync: false },
 		download: { source: 'official', customUrl: '' },
-		replayPreview: { mode: 'auto', idleTimeoutMinutes: 5, manualClients: [] },
+		replayPreview: { mode: 'auto', idleTimeoutMinutes: 5, manualClients: [], installIris: false },
 		onboarded: true
 	};
 }
