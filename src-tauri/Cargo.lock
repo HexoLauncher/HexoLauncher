@@ -2554,8 +2554,8 @@ dependencies = [
 
 [[package]]
 name = "mc-replay-lib"
-version = "0.4.0"
-source = "git+https://github.com/HexoLauncher/mc-replay-lib?tag=v0.4.0#eb73706d6ddfdb5d2b8ae2ba38cbaad8bf716fa0"
+version = "0.4.1"
+source = "git+https://github.com/HexoLauncher/mc-replay-lib?tag=v0.4.1#0b64c5a7d99a80b843ac67ab318b899e285ab4dd"
 dependencies = [
  "indexmap 2.14.0",
  "serde",
