@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { Button, CheckRow, Pill, Select, TextInput } from '$lib/ui';
+	import { Button, CheckRow, Select, TextInput } from '$lib/ui';
 	import ContentDetailView from './ContentDetailView.svelte';
+	import ModInstallPlanDialog from './ModInstallPlanDialog.svelte';
 	import { onMount } from 'svelte';
 	import Icon from '$lib/ui/Icon.svelte';
-	import Dialog from '$lib/ui/Dialog.svelte';
 	import * as api from '$lib/api';
 	import type {
 		ContentDetail,
@@ -87,7 +87,7 @@
 
 	let busy = $state(false);
 	let status = $state('');
-	let includeOptional = $state(true);
+	let includeOptional = $state(false);
 	let installPlan = $state<api.ModInstallPlan | null>(null);
 	let preparing = $state(false);
 	let committing = $state(false);
@@ -418,29 +418,5 @@
 </div>
 
 {#if installPlan}
-	{@const plan = installPlan}
-	<Dialog title={m.content_install_plan_title()} width="640px" onclose={cancelInstall}>
-		<div class="flex min-h-0 flex-col gap-3 overflow-y-auto px-4.5 py-4">
-			{#each plan.items as item (item.fileName)}
-				<div class="flex shrink-0 flex-col gap-1 rounded-lg border border-line p-2.5">
-					<div class="flex items-center gap-2">
-						<span class="min-w-0 flex-1 break-words font-medium">{item.name} {item.version}</span>
-						<Pill>{item.dependency ? m.content_dependency() : m.content_selected_mod()}</Pill>
-					</div>
-					<span class="break-all text-[11.5px] text-faint">{item.fileName}</span>
-					{#if item.conflict}
-						<p class="break-words text-danger">{m.content_mod_conflict({ file: item.conflict })}</p>
-					{:else}
-						<span class="text-muted">{item.installed ? m.content_mod_already_installed() : m.content_mod_ready()}</span>
-					{/if}
-				</div>
-			{/each}
-		</div>
-		{#snippet footer()}
-			<Button disabled={committing} onclick={cancelInstall}>{m.common_cancel()}</Button>
-			<Button variant="primary" disabled={committing || plan.items.some((item) => item.conflict)} onclick={confirmInstall}>
-				{committing ? m.content_installing_mods() : m.common_install()}
-			</Button>
-		{/snippet}
-	</Dialog>
+	<ModInstallPlanDialog plan={installPlan} {committing} oncancel={cancelInstall} onconfirm={confirmInstall} />
 {/if}

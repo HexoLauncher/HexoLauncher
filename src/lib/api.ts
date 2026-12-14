@@ -645,6 +645,12 @@ export interface ModInstallPlan {
 		dependency: boolean;
 		installed: boolean;
 		conflict: string | null;
+		replaces: string[];
+	}[];
+	missing: {
+		modId: string;
+		required: boolean;
+		neededBy: string;
 	}[];
 }
 
@@ -655,7 +661,17 @@ export const prepareModInstall = (args: {
 	projectId: string;
 	versionId: string;
 	includeOptional: boolean;
+	replaceFile?: string | null;
 }) => invoke<ModInstallPlan>('prepare_mod_install', args);
+
+export interface ModSource {
+	platform: ContentPlatform;
+	projectId: string;
+	versionId: string;
+}
+
+export const identifyMod = (baseDir: string, instanceName: string, fileName: string) =>
+	invoke<ModSource | null>('identify_mod', { baseDir, instanceName, fileName });
 
 export const commitModInstall = (planId: string) =>
 	invoke<InstalledContent>('commit_mod_install', { planId });

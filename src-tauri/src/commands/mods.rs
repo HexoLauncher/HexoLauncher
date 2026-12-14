@@ -3,9 +3,9 @@ use std::path::Path;
 
 use base64::Engine;
 use hexomc_lib::{
-    check_updates, inspect_mod_dependencies, read_mod_icon, read_mod_info, update_mod,
-    CurseForgeClient, DependencyKind, ModDependencyReport, ModInfo, ModLoader, ModUpdate,
-    ModrinthClient, UpdateSource,
+    check_updates, file_curseforge_fingerprint, inspect_mod_dependencies, read_mod_icon,
+    read_mod_info, update_mod, CurseForgeClient, DependencyKind, ModDependencyReport, ModInfo,
+    ModLoader, ModUpdate, ModrinthClient, Platform, UpdateSource,
 };
 use serde::Serialize;
 
@@ -142,6 +142,80 @@ fn to_update_dto(id: String, update: &ModUpdate) -> ModUpdateDto {
     }
 }
 
+/// Mod IDs the game and its loader provide without a jar in the mods folder.
+pub(crate) fn runtime_mod_ids(loader: LoaderKind) -> Vec<&'static str> {
+    let mut ids = vec!["minecraft", "java"];
+    match loader {
+        LoaderKind::Vanilla => {}
+        LoaderKind::Fabric => ids.push("fabricloader"),
+        LoaderKind::Forge => ids.extend(["forge", "fml"]),
+        LoaderKind::NeoForge => ids.extend(["neoforge", "fml"]),
+    }
+    ids
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModSourceDto {
+    pub platform: Platform,
+    pub project_id: String,
+    pub version_id: String,
+}
+
+/// Find where an installed mod was published, by file hash on Modrinth and by
+/// fingerprint on CurseForge.
+#[tauri::command]
+pub async fn identify_mod(
+    base_dir: String,
+    instance_name: String,
+    file_name: String,
+) -> CmdResult<Option<ModSourceDto>> {
+    let path = mods_dir(&base_dir, &instance_name, &file_name)?.join(&file_name);
+    if !path.is_file() {
+        return Err(CmdError::launcher_code("mod_not_found", &[("name", &file_name)]));
+    }
+    let hash_path = path.clone();
+    let sha1 = tokio::task::spawn_blocking(move || -> std::io::Result<String> {
+        use sha1::{Digest, Sha1};
+        let mut file = std::fs::File::open(hash_path)?;
+        let mut hasher = Sha1::new();
+        std::io::copy(&mut file, &mut hasher)?;
+        Ok(hex_string(&hasher.finalize()))
+    })
+    .await
+    .map_err(|e| CmdError::launcher(e.to_string()))??;
+
+    if let Ok(Some(version)) = ModrinthClient::new().get_version_by_hash(&sha1).await {
+        return Ok(Some(ModSourceDto {
+            platform: Platform::Modrinth,
+            project_id: version.project_id,
+            version_id: version.id,
+        }));
+    }
+
+    let Some(key) = crate::store::launcher::LauncherConfig::load()
+        .await?
+        .api
+        .curseforge_key()
+    else {
+        return Ok(None);
+    };
+    let fingerprint = file_curseforge_fingerprint(&path).await?;
+    let matches = CurseForgeClient::new(key)
+        .match_fingerprints(&[fingerprint])
+        .await
+        .unwrap_or_default();
+    Ok(matches.into_iter().next().map(|found| ModSourceDto {
+        platform: Platform::CurseForge,
+        project_id: found.mod_id.to_string(),
+        version_id: found.file.id.to_string(),
+    }))
+}
+
+fn hex_string(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 #[tauri::command]
 pub async fn list_mods(base_dir: String, instance_name: String) -> CmdResult<Vec<ModDto>> {
     let mods_dir = minecraft_dir(Path::new(&base_dir), &instance_name)?.join("mods");
@@ -169,14 +243,10 @@ pub async fn check_mod_dependencies(
     let dir = instance_dir(base, &instance_name)?;
     let mods = minecraft_dir(base, &instance_name)?.join("mods");
     let meta = InstanceMeta::load(&dir, &instance_name).await?;
-    let mut runtime = vec!["minecraft", "java"];
-    match meta.loader {
-        LoaderKind::Vanilla => {}
-        LoaderKind::Fabric => runtime.push("fabricloader"),
-        LoaderKind::Forge => runtime.extend(["forge", "fml"]),
-        LoaderKind::NeoForge => runtime.extend(["neoforge", "fml"]),
-    }
-    let runtime: Vec<String> = runtime.into_iter().map(String::from).collect();
+    let runtime: Vec<String> = runtime_mod_ids(meta.loader)
+        .into_iter()
+        .map(String::from)
+        .collect();
 
     let dir = mods.clone();
     let stamps = tokio::task::spawn_blocking(move || fingerprint(&dir))

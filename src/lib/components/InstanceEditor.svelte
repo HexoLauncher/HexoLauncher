@@ -10,6 +10,7 @@
 	import ContentBrowser from './ContentBrowser.svelte';
 	import ModpackUpdateDialog from './ModpackUpdateDialog.svelte';
 	import ModDependencyDialog from './ModDependencyDialog.svelte';
+	import ModVersionDialog from './ModVersionDialog.svelte';
 	import ManualDownloadList from './ManualDownloadList.svelte';
 	import InstanceReplays from './InstanceReplays.svelte';
 	import * as api from '$lib/api';
@@ -125,6 +126,7 @@
 
 	let mods = $state<ModEntry[]>([]);
 	let dependencyDialog = $state(false);
+	let versionTarget = $state<ModEntry | null>(null);
 	let modSearch = $state('');
 	const visibleMods = $derived.by(() => {
 		const query = modSearch.trim().toLowerCase();
@@ -183,7 +185,7 @@
 
 	let packUpdate = $state<ModpackUpdateResult | null>(null);
 	let packDialog = $state(false);
-	let modUpdateWarning = $state(false);
+	let modUpdateWarning = $state<'all' | 'one' | null>(null);
 
 
 	let browse = $state<ContentKind | null>(null);
@@ -580,14 +582,27 @@
 
 	function requestModUpdates() {
 		if (instance.isModpack) {
-			modUpdateWarning = true;
+			modUpdateWarning = 'all';
 		} else {
 			checkUpdates();
 		}
 	}
 
+	function requestModVersion() {
+		if (instance.isModpack) {
+			modUpdateWarning = 'one';
+		} else {
+			openModVersion();
+		}
+	}
+
+	function openModVersion() {
+		modUpdateWarning = null;
+		versionTarget = mods.find((mod) => mod.fileName === selectedMod) ?? null;
+	}
+
 	async function checkUpdates() {
-		modUpdateWarning = false;
+		modUpdateWarning = null;
 		busy = m.editor_busy_check_updates();
 		try {
 			modUpdates = await api.checkModUpdates({ baseDir, instanceName: instance.id });
@@ -1115,6 +1130,11 @@
 						{@render sideButtons([
 							{ label: m.editor_download_mods(), action: () => (browse = 'mod') },
 							{ label: m.editor_check_updates(), disabled: mods.length === 0, action: requestModUpdates },
+							{
+								label: m.editor_mod_change_version(),
+								disabled: !selectedMod,
+								action: requestModVersion
+							},
 							{ label: m.editor_dependency_check(), action: () => (dependencyDialog = true) },
 							{
 								label: m.common_remove(),
@@ -1593,16 +1613,37 @@
 {/if}
 
 {#if modUpdateWarning}
-	<Dialog title={m.editor_mod_update_warning_title()} width="460px" onclose={() => (modUpdateWarning = false)}>
+	<Dialog title={m.editor_mod_update_warning_title()} width="460px" onclose={() => (modUpdateWarning = null)}>
 		<div class="flex flex-col gap-2 px-4.5 py-4 leading-[1.7]">
 			<p>{m.editor_mod_update_warning()}</p>
 			<p class="text-muted">{m.editor_mod_update_warning_hint()}</p>
 		</div>
 		{#snippet footer()}
-			<Button onclick={checkUpdates}>{m.editor_mod_update_warning_continue()}</Button>
-			<Button variant="primary" onclick={() => (modUpdateWarning = false)}>{m.common_cancel()}</Button>
+			{#if modUpdateWarning === 'one'}
+				<Button onclick={openModVersion}>{m.editor_mod_change_version_continue()}</Button>
+			{:else}
+				<Button onclick={checkUpdates}>{m.editor_mod_update_warning_continue()}</Button>
+			{/if}
+			<Button variant="primary" onclick={() => (modUpdateWarning = null)}>{m.common_cancel()}</Button>
 		{/snippet}
 	</Dialog>
+{/if}
+
+{#if versionTarget}
+	<ModVersionDialog
+		{baseDir}
+		{instance}
+		mod={versionTarget}
+		beforeCommit={() => backupFirst('mod-update')}
+		onclose={() => (versionTarget = null)}
+		onupdated={async (fileName) => {
+			const name = versionTarget?.name ?? fileName;
+			versionTarget = null;
+			selectedMod = fileName;
+			await load('mods', true);
+			report(m.editor_status_mod_version_changed({ name, file: fileName }));
+		}}
+	/>
 {/if}
 
 {#if dependencyDialog}
