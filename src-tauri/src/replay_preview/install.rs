@@ -21,6 +21,8 @@ use crate::store::launcher::LauncherConfig;
 use crate::store::now_secs;
 
 const BRIDGE_JAR_PREFIX: &str = "mc-replay-client-bridge-";
+const FABRIC_API_JAR_PREFIX: &str = "fabric-api-";
+const SODIUM_JAR_PREFIX: &str = "sodium-fabric-";
 
 fn is_bridge_jar_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
@@ -56,9 +58,9 @@ fn installed_loader_version(instance_dir: &Path) -> Option<String> {
 
 /// Returns true when `spec` has a healthy Minecraft + Fabric install matching the spec's
 /// pinned Fabric Loader, and the mods dir holds a bridge jar (any version), the pinned Fabric
-/// API jar, the primary mod and Sodium. The bridge jar's content is not checked here; see
-/// [`ensure_bridge_current`]. A changed loader or Fabric API pin makes this false so the
-/// install flow runs again and updates the instance in place.
+/// API and Sodium jars, and the primary mod. The bridge jar's content is not checked here; see
+/// [`ensure_bridge_current`]. A changed loader, Fabric API, or Sodium pin makes this false so
+/// the install flow runs again and updates the instance in place.
 pub fn is_spec_installed(base_dir: &Path, spec: &PreviewSpec) -> bool {
     let Ok(dir) = instance_dir(base_dir, spec.id) else {
         return false;
@@ -79,6 +81,9 @@ pub fn is_spec_installed(base_dir: &Path, spec: &PreviewSpec) -> bool {
     if !mods_dir.join(spec.fabric_api_jar).is_file() {
         return false;
     }
+    if !mods_dir.join(spec.sodium_jar).is_file() {
+        return false;
+    }
     // Primary mod + Fabric API + Sodium (any non-bridge jars) must be present alongside it.
     let other_jars = std::fs::read_dir(&mods_dir)
         .ok()
@@ -95,19 +100,20 @@ pub fn is_spec_installed(base_dir: &Path, spec: &PreviewSpec) -> bool {
     other_jars >= 3
 }
 
-/// Deletes every `fabric-api-*.jar` in `mods_dir` other than the pinned `keep` file, so a
-/// changed pin replaces the old jar instead of leaving two Fabric APIs side by side.
-fn remove_stale_fabric_api(mods_dir: &Path, keep: &str) -> CmdResult<()> {
+/// Deletes every `<prefix>*.jar` in `mods_dir` other than the pinned `keep` file, so a
+/// changed pin replaces the old jar instead of leaving two versions side by side.
+fn remove_stale_mod_jars(mods_dir: &Path, prefix: &str, keep: &str, label: &str) -> CmdResult<()> {
     let Ok(entries) = std::fs::read_dir(mods_dir) else {
         return Ok(());
     };
+    let prefix = prefix.to_ascii_lowercase();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         let lower = name.to_ascii_lowercase();
-        if lower.starts_with("fabric-api-") && lower.ends_with(".jar") && name != keep {
+        if lower.starts_with(&prefix) && lower.ends_with(".jar") && name != keep {
             let path = entry.path();
             retry_on_denied(|| std::fs::remove_file(&path))
-                .map_err(|e| fs_error("移除舊版 Fabric API", &path, &e))?;
+                .map_err(|e| fs_error(&format!("移除舊版 {label}"), &path, &e))?;
         }
     }
     Ok(())
@@ -337,7 +343,7 @@ pub async fn fetch_bridge_jar(base_dir: &Path, spec: &PreviewSpec) -> CmdResult<
 /// 2. Installs Minecraft + Fabric Loader into `<base_dir>/instance/<spec.id>`, sharing
 ///    `<base_dir>/{assets,libraries,java}` with normal instances.
 /// 3. Downloads the primary replay mod (pinned Modrinth version) and all required dependencies
-///    (plus `spec.extra_mods` such as Fabric API) with SHA-1 verification.
+///    (plus `spec.extra_mods` such as Fabric API and Sodium) with SHA-1 verification.
 /// 4. Downloads (or reuses cached) pinned bridge jar (verified by SHA-256) and installs it into `<mc_dir>/mods`.
 /// 5. Saves `InstanceMeta` with `group = "__replay_preview__"`.
 pub async fn install_preview_instance(
@@ -408,7 +414,8 @@ pub async fn install_preview_instance(
     )
     .await?;
 
-    remove_stale_fabric_api(&mods_dir, spec.fabric_api_jar)?;
+    remove_stale_mod_jars(&mods_dir, FABRIC_API_JAR_PREFIX, spec.fabric_api_jar, "Fabric API")?;
+    remove_stale_mod_jars(&mods_dir, SODIUM_JAR_PREFIX, spec.sodium_jar, "Sodium")?;
     for extra in spec.extra_mods {
         install_mod_spec(
             &browser,
@@ -425,6 +432,12 @@ pub async fn install_preview_instance(
         return Err(CmdError::launcher(format!(
             "下載後找不到固定版本的 Fabric API：{}",
             mods_dir.join(spec.fabric_api_jar).display()
+        )));
+    }
+    if !mods_dir.join(spec.sodium_jar).is_file() {
+        return Err(CmdError::launcher(format!(
+            "下載後找不到固定版本的 Sodium：{}",
+            mods_dir.join(spec.sodium_jar).display()
         )));
     }
 
@@ -849,7 +862,7 @@ mod tests {
         write_config(&dir, spec.fabric_loader);
         std::fs::write(mods_dir.join("Flashback.jar"), b"fake").unwrap();
         std::fs::write(mods_dir.join(spec.fabric_api_jar), b"fake").unwrap();
-        std::fs::write(mods_dir.join("sodium.jar"), b"fake").unwrap();
+        std::fs::write(mods_dir.join(spec.sodium_jar), b"fake").unwrap();
         mods_dir
     }
 
@@ -1083,17 +1096,58 @@ mod tests {
         std::fs::write(mods_dir.join("fabric-api-0.100.0+26.4.jar"), b"old").unwrap();
         assert!(!is_spec_installed(&base, spec));
 
-        remove_stale_fabric_api(&mods_dir, spec.fabric_api_jar).unwrap();
+        remove_stale_mod_jars(&mods_dir, FABRIC_API_JAR_PREFIX, spec.fabric_api_jar, "Fabric API")
+            .unwrap();
         assert!(!mods_dir.join("fabric-api-0.100.0+26.4.jar").exists());
         assert!(mods_dir.join("Flashback.jar").is_file());
-        assert!(mods_dir.join("sodium.jar").is_file());
+        assert!(mods_dir.join(spec.sodium_jar).is_file());
 
         // Keeping the pinned jar leaves it alone.
         std::fs::write(mods_dir.join(spec.fabric_api_jar), b"new").unwrap();
         std::fs::write(mods_dir.join("fabric-api-0.169.3+26.4.1.jar"), b"old").unwrap();
-        remove_stale_fabric_api(&mods_dir, spec.fabric_api_jar).unwrap();
+        remove_stale_mod_jars(&mods_dir, FABRIC_API_JAR_PREFIX, spec.fabric_api_jar, "Fabric API")
+            .unwrap();
         assert!(mods_dir.join(spec.fabric_api_jar).is_file());
         assert!(!mods_dir.join("fabric-api-0.169.3+26.4.1.jar").exists());
+        assert!(is_spec_installed(&base, spec));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn old_sodium_jar_makes_spec_not_installed_and_stale_removal_keeps_pinned_and_unrelated() {
+        let base = temp_base("sodium-pin");
+        let spec = spec_by_id("replay-preview-replaymod-1.20.1").unwrap();
+        let mods_dir = setup_instance(&base, spec);
+        std::fs::write(mods_dir.join(spec.bridge_jar), TEST_BRIDGE_BYTES).unwrap();
+        assert!(is_spec_installed(&base, spec));
+
+        // Instance holding the old Sodium 0.5.3 jar instead of the pinned 0.5.13 jar.
+        let old_sodium = "sodium-fabric-mc1.20.1-0.5.3.jar";
+        std::fs::remove_file(mods_dir.join(spec.sodium_jar)).unwrap();
+        std::fs::write(mods_dir.join(old_sodium), b"old").unwrap();
+        assert!(!is_spec_installed(&base, spec));
+
+        // Unrelated jars must survive stale Sodium removal.
+        let iris_jar = spec.iris.unwrap().file_name;
+        std::fs::write(mods_dir.join("sodium-extra-x.jar"), b"extra").unwrap();
+        std::fs::write(mods_dir.join(iris_jar), b"iris").unwrap();
+
+        remove_stale_mod_jars(&mods_dir, SODIUM_JAR_PREFIX, spec.sodium_jar, "Sodium").unwrap();
+        assert!(!mods_dir.join(old_sodium).exists());
+        assert!(mods_dir.join("sodium-extra-x.jar").is_file());
+        assert!(mods_dir.join(iris_jar).is_file());
+        assert!(mods_dir.join(spec.fabric_api_jar).is_file());
+        assert!(mods_dir.join("Flashback.jar").is_file());
+
+        // Keeping the pinned Sodium jar leaves it intact while removing stale ones.
+        std::fs::write(mods_dir.join(spec.sodium_jar), b"new").unwrap();
+        std::fs::write(mods_dir.join(old_sodium), b"old").unwrap();
+        remove_stale_mod_jars(&mods_dir, SODIUM_JAR_PREFIX, spec.sodium_jar, "Sodium").unwrap();
+        assert!(mods_dir.join(spec.sodium_jar).is_file());
+        assert!(!mods_dir.join(old_sodium).exists());
+        assert!(mods_dir.join("sodium-extra-x.jar").is_file());
+        assert!(mods_dir.join(iris_jar).is_file());
         assert!(is_spec_installed(&base, spec));
 
         let _ = std::fs::remove_dir_all(&base);
