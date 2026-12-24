@@ -1,14 +1,18 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import { Button } from '$lib/ui';
 	import AddInstancePanel from '$lib/components/AddInstancePanel.svelte';
 	import * as api from '$lib/api';
-	import { closeSelf } from '$lib/windows';
+	import { closeSelf, readRef } from '$lib/windows';
 	import { m } from '$lib/paraglide/messages.js';
 
+	const initialPack = readRef(page.url);
 
 	let baseDir = $state('');
 	let groups = $state<string[]>([]);
 	let error = $state('');
+	let packRequest = $state<{ path: string } | null>(initialPack ? { path: initialPack } : null);
 
 	async function load() {
 		try {
@@ -24,6 +28,26 @@
 		}
 	}
 
+	onMount(() => {
+		let active = true;
+		let unlisten: (() => void) | undefined;
+
+		api
+			.onModpackOpen(({ path }) => {
+				if (active && path.trim()) packRequest = { path };
+			})
+			.then((un) => {
+				if (active) unlisten = un;
+				else un();
+			})
+			.catch(() => {});
+
+		return () => {
+			active = false;
+			unlisten?.();
+		};
+	});
+
 	load();
 </script>
 
@@ -36,10 +60,5 @@
 		<Button onclick={load}>{m.common_retry()}</Button>
 	</div>
 {:else if baseDir}
-	<AddInstancePanel
-		{baseDir}
-		{groups}
-		onclose={closeSelf}
-		oncreated={closeSelf}
-	/>
+	<AddInstancePanel {baseDir} {groups} {packRequest} onclose={closeSelf} oncreated={closeSelf} />
 {/if}

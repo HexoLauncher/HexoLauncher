@@ -6,6 +6,7 @@
 	import StatusBar from '$lib/components/StatusBar.svelte';
 	import UpdateDialog from '$lib/components/UpdateDialog.svelte';
 	import Onboarding from '$lib/components/Onboarding.svelte';
+	import ModpackDrop from '$lib/components/ModpackDrop.svelte';
 	import { check, type Update } from '@tauri-apps/plugin-updater';
 	import * as api from '$lib/api';
 	import {
@@ -19,7 +20,7 @@
 		saveConfig,
 		selectedAccount
 	} from '$lib/state.svelte';
-	import { openAppWindow, windowSpecs } from '$lib/windows';
+	import { openAppWindow, openModpackImport, windowSpecs } from '$lib/windows';
 	import { m } from '$lib/paraglide/messages.js';
 
 	let { children }: { children: Snippet } = $props();
@@ -79,6 +80,18 @@
 			reportError(m.error_open_folder(), e);
 		}
 	}
+
+	async function importDroppedPack(path: string) {
+		try {
+			await openModpackImport(path);
+		} catch (e) {
+			reportError(m.error_open_modpack_import(), e);
+		}
+	}
+
+	function rejectDroppedPack(kind: 'multiple' | 'unsupported') {
+		report(kind === 'multiple' ? m.drop_pack_multiple() : m.drop_pack_unsupported());
+	}
 </script>
 
 <svelte:window onkeydown={shortcut} />
@@ -118,6 +131,10 @@
 
 {#if app.ready && !app.config.onboarded}
 	<Onboarding />
+{/if}
+
+{#if app.ready && app.config.onboarded}
+	<ModpackDrop onpack={importDroppedPack} onreject={rejectDroppedPack} />
 {/if}
 
 {#if update}

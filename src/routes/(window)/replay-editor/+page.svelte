@@ -14,26 +14,8 @@
 		type HostEditorBackend
 	} from '$lib/replay-editor-host';
 	import { Button, Dialog, Spinner } from '$lib/ui';
-	import { closeSelf, decodeRef } from '$lib/windows';
+	import { closeSelf, readRef } from '$lib/windows';
 	import { m } from '$lib/paraglide/messages.js';
-
-	function readInitialRecordingPath(): string | undefined {
-		const fromParams = page.url.searchParams.get('ref');
-		let encoded = fromParams;
-		if (!encoded && typeof window !== 'undefined') {
-			const hash = window.location.hash;
-			const q = hash.indexOf('?');
-			if (q !== -1) {
-				encoded = new URLSearchParams(hash.slice(q + 1)).get('ref');
-			}
-		}
-		if (!encoded) return undefined;
-		try {
-			return decodeRef(encoded) || undefined;
-		} catch {
-			return undefined;
-		}
-	}
 
 	function fileNameOf(path: string): string {
 		const parts = path.split(/[/\\]/);
@@ -42,7 +24,7 @@
 
 	let backend = $state.raw<HostEditorBackend | null>(null);
 	let error = $state('');
-	let recordingPath = $state<string | undefined>(readInitialRecordingPath());
+	let recordingPath = $state<string | undefined>(readRef(page.url));
 	let editorKey = $state(0);
 	let dirty = $state(false);
 	let pendingSwitchPath = $state<string | null>(null);

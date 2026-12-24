@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { REPLAY_EDITOR_LABEL, decodeRef, labelFor, windowSpecs, windowUrl } from './windows';
+import {
+	REPLAY_EDITOR_LABEL,
+	decodeRef,
+	encodeRef,
+	labelFor,
+	readRef,
+	windowSpecs,
+	windowUrl
+} from './windows';
 
 describe('replayEditor window spec and ref encoding', () => {
 	it('keeps a fixed label and preserves spaces and Chinese characters in hash query', () => {
@@ -26,5 +34,30 @@ describe('replayEditor window spec and ref encoding', () => {
 		const urlB = new URL(windowUrl(specB.path, 'http://localhost:5173/#/'));
 		const refB = new URLSearchParams(urlB.hash.split('?')[1]).get('ref');
 		expect(decodeRef(refB!)).toBe(pathB);
+	});
+});
+
+describe('newInstance window spec and readRef', () => {
+	it('round-trips Chinese and space paths through newInstance and readRef with the same label', () => {
+		const packPath = 'C:\\Users\\測試玩家\\我的 模組包\\Create Pack 1.21.mrpack';
+		const plainSpec = windowSpecs.newInstance();
+		const packSpec = windowSpecs.newInstance(packPath);
+
+		expect(plainSpec.path).toBe('/new-instance');
+		expect(packSpec.path.startsWith('/new-instance?ref=')).toBe(true);
+		expect(labelFor(packSpec.path)).toBe(labelFor(plainSpec.path));
+
+		const hashUrl = new URL(windowUrl(packSpec.path, 'https://tauri.localhost/#/'));
+		expect(hashUrl.search).toBe('');
+		expect(readRef(hashUrl)).toBe(packPath);
+
+		const plainUrl = new URL(windowUrl(plainSpec.path, 'https://tauri.localhost/#/'));
+		expect(readRef(plainUrl)).toBeUndefined();
+
+		const queryUrl = new URL(`https://tauri.localhost/new-instance?ref=${encodeRef(packPath)}`);
+		expect(readRef(queryUrl)).toBe(packPath);
+
+		const badUrl = new URL('https://tauri.localhost/#/new-instance?ref=%%%');
+		expect(readRef(badUrl)).toBeUndefined();
 	});
 });

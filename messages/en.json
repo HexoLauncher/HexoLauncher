@@ -102,6 +102,7 @@
 	"error_save_config": "Could not save the settings",
 	"error_switch_account": "Could not switch account",
 	"error_open_folder": "Could not open the folder",
+	"error_open_modpack_import": "Could not open the modpack import window",
 	"error_launch": "Launch failed",
 	"error_kill": "Could not stop the game",
 	"error_delete": "Delete failed",
@@ -276,7 +277,7 @@
 	"add_pack_loader_latest": "(latest)",
 	"add_pack_path_placeholder": "A Modrinth .mrpack, or a CurseForge .zip",
 	"add_pack_note_curseforge": "CurseForge modpacks download files with the API key from Settings. Files the author does not allow third parties to download are listed afterwards so you can fetch them yourself.",
-	"add_pack_note": "Only the modpack files are placed here; Minecraft and the mod loader download on first launch.",
+	"add_pack_note": "Only the modpack files are placed here; Minecraft and the mod loader download on first launch. You can also drag a modpack file onto the main window to import it.",
 	"add_source": "Source",
 	"add_launcher_none": "(No other launcher detected)",
 	"add_launcher_option": "{name} ({count} instances) — {path}",
@@ -1505,5 +1506,8 @@
 	"replay_shaders_installed": "Iris installed; the preview client is restarting",
 	"replay_shaders_imported": "Imported {count} shader pack(s)",
 	"replay_shaders_pick_title": "Choose shader packs (.zip)",
-	"replay_shaders_no_spec": "No preview client is active yet; open a recording first"
+	"replay_shaders_no_spec": "No preview client is active yet; open a recording first",
+	"drop_pack_release": "Release to import modpack",
+	"drop_pack_unsupported": "Only .mrpack or .zip modpacks are supported",
+	"drop_pack_multiple": "Only one modpack can be imported at a time"
 }

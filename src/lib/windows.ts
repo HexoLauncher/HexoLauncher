@@ -1,5 +1,5 @@
 import { m } from '$lib/paraglide/messages.js';
-import { emitReplayEditorOpen } from '$lib/api';
+import { emitModpackOpen, emitReplayEditorOpen } from '$lib/api';
 
 export type WindowSpec = {
 	path: string;
@@ -30,8 +30,8 @@ export const windowSpecs = {
 		width: 760,
 		height: 600
 	}),
-	newInstance: (): WindowSpec => ({
-		path: '/new-instance',
+	newInstance: (packPath?: string): WindowSpec => ({
+		path: packPath ? `/new-instance?ref=${encodeRef(packPath)}` : '/new-instance',
 		title: m.window_new_instance(),
 		width: 1040,
 		height: 690
@@ -87,6 +87,22 @@ export function decodeRef(ref: string) {
 	return new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
 }
 
+export function readRef(url: URL): string | undefined {
+	let encoded = url.searchParams.get('ref');
+	if (!encoded) {
+		const q = url.hash.indexOf('?');
+		if (q !== -1) {
+			encoded = new URLSearchParams(url.hash.slice(q + 1)).get('ref');
+		}
+	}
+	if (!encoded) return undefined;
+	try {
+		return decodeRef(encoded) || undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 function inTauri() {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
@@ -132,19 +148,28 @@ export async function openAppWindow(spec: WindowSpec) {
 	window.open(url, label, `popup=yes,width=${spec.width},height=${spec.height}`);
 }
 
-export async function openReplayEditor(recordingPath: string) {
-	const spec = windowSpecs.replayEditor(recordingPath);
+async function openOrFocus(spec: WindowSpec, onExisting: () => Promise<void>) {
 	if (inTauri()) {
 		const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-		const existing = await WebviewWindow.getByLabel(REPLAY_EDITOR_LABEL);
+		const existing = await WebviewWindow.getByLabel(spec.label ?? labelFor(spec.path));
 		if (existing) {
 			await existing.unminimize();
 			await existing.setFocus();
-			await emitReplayEditorOpen(recordingPath);
+			await onExisting();
 			return;
 		}
 	}
 	await openAppWindow(spec);
+}
+
+export async function openReplayEditor(recordingPath: string) {
+	await openOrFocus(windowSpecs.replayEditor(recordingPath), () =>
+		emitReplayEditorOpen(recordingPath)
+	);
+}
+
+export async function openModpackImport(packPath: string) {
+	await openOrFocus(windowSpecs.newInstance(packPath), () => emitModpackOpen(packPath));
 }
 
 export async function closeSelf() {

@@ -102,6 +102,7 @@
 	"error_save_config": "設定存檔失敗",
 	"error_switch_account": "切換帳號失敗",
 	"error_open_folder": "開啟資料夾失敗",
+	"error_open_modpack_import": "無法開啟模組包匯入視窗",
 	"error_launch": "啟動失敗",
 	"error_kill": "終止失敗",
 	"error_delete": "刪除失敗",
@@ -276,7 +277,7 @@
 	"add_pack_loader_latest": "（最新版）",
 	"add_pack_path_placeholder": "Modrinth 的 .mrpack，或 CurseForge 的 .zip",
 	"add_pack_note_curseforge": "CurseForge 模組包會用「設定」裡的 API 金鑰下載檔案。作者不允許第三方下載的檔案，裝完後會列出來讓你自己下載。",
-	"add_pack_note": "只會放入模組包的檔案；Minecraft 與模組載入器在第一次啟動時才下載。",
+	"add_pack_note": "只會放入模組包的檔案；Minecraft 與模組載入器在第一次啟動時才下載。也可以直接把模組包檔案拖進主視窗來匯入。",
 	"add_source": "來源",
 	"add_launcher_none": "（沒有偵測到其他啟動器）",
 	"add_launcher_option": "{name}（{count} 個實例）— {path}",
@@ -1505,5 +1506,8 @@
 	"replay_shaders_installed": "已安裝 Iris，預覽客戶端重新啟動中",
 	"replay_shaders_imported": "已匯入 {count} 個光影包",
 	"replay_shaders_pick_title": "選擇光影包（.zip）",
-	"replay_shaders_no_spec": "目前沒有啟用中的預覽客戶端，請先開啟錄影"
+	"replay_shaders_no_spec": "目前沒有啟用中的預覽客戶端，請先開啟錄影",
+	"drop_pack_release": "放開以匯入模組包",
+	"drop_pack_unsupported": "只支援 .mrpack 或 .zip 模組包",
+	"drop_pack_multiple": "一次只能匯入一個模組包"
 }

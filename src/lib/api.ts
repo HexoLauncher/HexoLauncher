@@ -1702,6 +1702,25 @@ export const emitReplayEditorOpen = (path: string) =>
 export const onReplayEditorOpen = (handler: (payload: { path: string }) => void) =>
 	listen<{ path: string }>('nolauncher://replay-editor-open', (event) => handler(event.payload));
 
+export const emitModpackOpen = (path: string) => emit('nolauncher://modpack-open', { path });
+
+export const onModpackOpen = (handler: (payload: { path: string }) => void) =>
+	listen<{ path: string }>('nolauncher://modpack-open', (event) => handler(event.payload));
+
+export type FileDropEvent =
+	| { type: 'enter'; paths: string[] }
+	| { type: 'over' }
+	| { type: 'drop'; paths: string[] }
+	| { type: 'leave' };
+
+export async function onFileDrop(handler: (event: FileDropEvent) => void): Promise<UnlistenFn> {
+	if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+		const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+		return getCurrentWebview().onDragDropEvent((event) => handler(event.payload));
+	}
+	return () => {};
+}
+
 export interface PreviewSpecInfo {
 	id: string;
 	backend: string;

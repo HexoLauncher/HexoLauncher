@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Button, CheckRow, Field, Select, Table, TableBox, TextInput } from '$lib/ui';
 	import Icon from '$lib/ui/Icon.svelte';
 	import InstanceIcon from '$lib/InstanceIcon.svelte';
@@ -31,11 +32,13 @@
 	let {
 		baseDir,
 		groups,
+		packRequest = null,
 		onclose,
 		oncreated
 	}: {
 		baseDir: string;
 		groups: string[];
+		packRequest?: { path: string } | null;
 		onclose: () => void;
 		oncreated: (instance: InstanceView) => void;
 	} = $props();
@@ -317,18 +320,44 @@
 		await inspectPack();
 	}
 
+	let lastPackRequest: { path: string } | null = null;
+
+	$effect(() => {
+		const req = packRequest;
+		if (!req || req === lastPackRequest) return;
+		lastPackRequest = req;
+		untrack(() => {
+			if (busy || result || foreignResult) return;
+			const nextPath = req.path.trim();
+			if (!nextPath) return;
+			selectPage('modpack');
+			packPath = nextPath;
+			void inspectPack();
+		});
+	});
+
+	let inspectSeq = 0;
+
 	async function inspectPack() {
+		const seq = ++inspectSeq;
+		const target = packPath.trim();
 		filePreview = null;
-		if (!packPath.trim()) return;
+		if (!target) {
+			if (busy === m.busy_reading_modpack()) busy = '';
+			return;
+		}
 		error = '';
 		busy = m.busy_reading_modpack();
 		try {
-			filePreview = await api.inspectModpack(packPath.trim());
-			suggestName(filePreview.name);
+			const preview = await api.inspectModpack(target);
+			if (seq !== inspectSeq || packPath.trim() !== target) return;
+			filePreview = preview;
+			suggestName(preview.name);
 		} catch (e) {
+			if (seq !== inspectSeq || packPath.trim() !== target) return;
 			error = api.errorMessage(e);
 		} finally {
-			busy = '';
+			if (seq === inspectSeq) busy = '';
 		}
 	}
 
