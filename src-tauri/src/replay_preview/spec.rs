@@ -10,7 +10,7 @@ pub const PREVIEW_INSTANCE_PREFIX: &str = "replay-preview-";
 pub const PREVIEW_INSTANCE_GROUP: &str = "__replay_preview__";
 
 /// Published `HexoLauncher/mc-replay-bridge` release tag whose jars are pinned in [`SPECS`].
-pub const BRIDGE_RELEASE: &str = "v0.4.1";
+pub const BRIDGE_RELEASE: &str = "v0.4.2";
 
 /// Required bridge<->launcher HTTP contract version in `GET /status` (`api_version`).
 pub const BRIDGE_API_VERSION: u32 = 1;
@@ -455,8 +455,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_20_1, SODIUM_1_20_1],
         iris: Some(IRIS_1_20_1),
         fabric_api_jar: "fabric-api-0.92.13+1.20.1.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.20.1.jar",
-        bridge_sha256: "41ba99a00a12357f1e435f08857b42dd0e9b3d9d703ad3f4e389e0e44f5136f2",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.20.1.jar",
+        bridge_sha256: "21ca5351159f0541fd8dfe9cf4f1c87847141cbc467fe4757ca7d0e6a38444bb",
         estimated_download_mb: 280,
     },
     PreviewSpec {
@@ -478,8 +478,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_21_1, SODIUM_1_21_1],
         iris: Some(IRIS_1_21_1),
         fabric_api_jar: "fabric-api-0.116.19+1.21.1.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.1.jar",
-        bridge_sha256: "d9ea38a77c9ba1843e7a48780779d20f4e63551e5589f50aa4b5722e6cdeaa25",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.21.1.jar",
+        bridge_sha256: "a36e9e25a84e28cb43eccbdc393e23c4522be272b91dd5bc1a9c227f7d207ef4",
         estimated_download_mb: 490,
     },
     PreviewSpec {
@@ -501,8 +501,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_26_1_2, SODIUM_26_1_2],
         iris: Some(IRIS_26_1_2),
         fabric_api_jar: "fabric-api-0.155.4+26.1.2.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+26.1.2.jar",
-        bridge_sha256: "e82c0c9adb4e398626c9c7ae4fccc73f9df85cd4cf7e6b05708bb53a45bc7755",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+26.1.2.jar",
+        bridge_sha256: "ddb28089ebaac64bfe2384e8502ad85ef8ccff257a246addd7e4f803ae30ecb7",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -524,8 +524,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_21_4, SODIUM_1_21_4],
         iris: Some(IRIS_1_21_4),
         fabric_api_jar: "fabric-api-0.119.4+1.21.4.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.4.jar",
-        bridge_sha256: "633bed2d41e6f70d4d1dedd7c04bf98b63cbd4a249bc522e3ba5574993ef8a27",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.21.4.jar",
+        bridge_sha256: "f55fab59200c1718f4a1c46ee598cb4e92dc5699fd1e76ea0378b4db1fe36a4f",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -547,8 +547,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_21_5, SODIUM_1_21_5],
         iris: Some(IRIS_1_21_5),
         fabric_api_jar: "fabric-api-0.128.2+1.21.5.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.5.jar",
-        bridge_sha256: "8e85d60d04af7473c9c4fcbc0addcd60985fcb391c2b49cebf49d66f90f0ea7c",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.21.5.jar",
+        bridge_sha256: "f2dbf07de9397f50f872b8d9154e6bab73682e43f310168bec1e3d3474181cd3",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -570,8 +570,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_21_6, SODIUM_1_21_8],
         iris: Some(IRIS_1_21_8),
         fabric_api_jar: "fabric-api-0.128.2+1.21.6.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.6.jar",
-        bridge_sha256: "1842bf865d489c72af6e4060557d07278672ade708a778a104019836fee29524",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.21.6.jar",
+        bridge_sha256: "a857d35e5c49eede0e10c13f4f9be44637146baa21436cf57b82c9694a3207cc",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -593,8 +593,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_21_8, SODIUM_1_21_8],
         iris: Some(IRIS_1_21_8),
         fabric_api_jar: "fabric-api-0.136.1+1.21.8.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.8.jar",
-        bridge_sha256: "6e1db533ca03bbabf25d8990922836b7dd13d36a40b4fad707855715358773f7",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.21.8.jar",
+        bridge_sha256: "9de7adfa2742c4c2d71be1dd157278fa71a70111ac316319874a47f30f537467",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -616,8 +616,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_21_10, SODIUM_1_21_10],
         iris: Some(IRIS_1_21_10),
         fabric_api_jar: "fabric-api-0.138.4+1.21.10.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.10.jar",
-        bridge_sha256: "8dad2e9679761ce1f211e2066cfc981e1e9987cedc6d833a9ec0275e99ffa02b",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.21.10.jar",
+        bridge_sha256: "6283ac07cf9d40e441a2689956323fce94a6cf3bccd0c3846fafd54a8a05c2c3",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -639,8 +639,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_21_11, SODIUM_1_21_11],
         iris: Some(IRIS_1_21_11),
         fabric_api_jar: "fabric-api-0.141.7+1.21.11.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.11.jar",
-        bridge_sha256: "a84479918ce67f54f0f562acf6b251e186e4d32df05eb76b95953bfea749c8c6",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.21.11.jar",
+        bridge_sha256: "7c55da550024da18397a07767cb277d0088c1235472c9cfbefab74ea5d116a89",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -662,8 +662,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_1_21_11, SODIUM_1_21_11],
         iris: Some(IRIS_1_21_11),
         fabric_api_jar: "fabric-api-0.141.7+1.21.11.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+1.21.11.jar",
-        bridge_sha256: "a84479918ce67f54f0f562acf6b251e186e4d32df05eb76b95953bfea749c8c6",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+1.21.11.jar",
+        bridge_sha256: "7c55da550024da18397a07767cb277d0088c1235472c9cfbefab74ea5d116a89",
         estimated_download_mb: 300,
     },
     PreviewSpec {
@@ -685,8 +685,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_26_2, SODIUM_26_2],
         iris: Some(IRIS_26_2),
         fabric_api_jar: "fabric-api-0.161.1+26.2.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+26.2.jar",
-        bridge_sha256: "2aa9e735eb5c7923791dea73310d184a7e6dbf4dbd351358e8026f350912ffa3",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+26.2.jar",
+        bridge_sha256: "4b6bc39ab3b3e47a0ed139943905c566b5b1d9ba9af67211b5773e14ef07afef",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -708,8 +708,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_26_3, SODIUM_26_3],
         iris: Some(IRIS_26_3),
         fabric_api_jar: "fabric-api-0.169.0+26.3.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+26.3.jar",
-        bridge_sha256: "101ab1552b00f4e95fb54fc0bff928c3cc83238d23922ff6b4cdfaafea58cbf3",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+26.3.jar",
+        bridge_sha256: "65784be612f9efa9418db9629c8c75fa61e361f5200240a3ae942164e894582a",
         estimated_download_mb: 500,
     },
     PreviewSpec {
@@ -731,8 +731,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_26_3, SODIUM_26_3],
         iris: Some(IRIS_26_3),
         fabric_api_jar: "fabric-api-0.169.0+26.3.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+26.3.jar",
-        bridge_sha256: "101ab1552b00f4e95fb54fc0bff928c3cc83238d23922ff6b4cdfaafea58cbf3",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+26.3.jar",
+        bridge_sha256: "65784be612f9efa9418db9629c8c75fa61e361f5200240a3ae942164e894582a",
         estimated_download_mb: 300,
     },
     PreviewSpec {
@@ -754,8 +754,8 @@ pub const SPECS: &[PreviewSpec] = &[
         extra_mods: &[FABRIC_API_26_4, SODIUM_26_4],
         iris: Some(IRIS_26_4),
         fabric_api_jar: "fabric-api-0.169.3+26.4.jar",
-        bridge_jar: "mc-replay-client-bridge-0.4.1+26.4.jar",
-        bridge_sha256: "4a22a3d35b1b999c3f8c956072124eec78124f8f757e05dc5c6dbe8610b869df",
+        bridge_jar: "mc-replay-client-bridge-0.4.2+26.4.jar",
+        bridge_sha256: "337fac50fa84b09c35e6a8e11e2fc1e46676b33e72b5da7471014d6ca4c5af7f",
         estimated_download_mb: 500,
     },
 ];
