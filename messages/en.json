@@ -1287,7 +1287,7 @@
 	"err_invalid_instance_name": "Invalid instance name: {name} (it cannot be empty or contain path separators).",
 	"err_invalid_file_name": "Invalid file name: {name}",
 	"err_curseforge_key_missing": "CurseForge needs an API key. Enter one in Settings first.",
-	"err_not_modpack": "This is not a Modrinth (.mrpack), CurseForge or HMCL modpack. Use \"Import from archive\" for archives made by \"Export instance\".",
+	"err_not_modpack": "This is not a Modrinth (.mrpack), CurseForge, HMCL or MultiMC / Prism modpack. Use \"Import from archive\" for archives made by \"Export instance\".",
 	"err_instance_linked_update": "This instance was imported from another launcher as a link. The game folder is actually at: {path}\nUpdating the modpack would modify that launcher's files without updating the loader version it records, which could stop it from launching, so the update was cancelled.\nUpdate the modpack in the original launcher, or re-import the instance with \"Copy\" and update afterwards.",
 	"err_modpack_dest_linked": "Could not write modpack files: {path} is a folder linked to another location (a shortcut or symbolic link). The operation was stopped to avoid changing another launcher or folder. Remove the link, or make the instance an independent copy, and try again.",
 	"err_modpack_unsafe_path": "This modpack contains an unsafe file path ({path}) that could write outside the instance, so the installation was stopped. Make sure the modpack comes from a trusted source.",

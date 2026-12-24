@@ -439,7 +439,14 @@ export const listForeignInstances = (path: string) =>
 export const importForeignInstances = (request: ForeignImportRequest) =>
 	invoke<ForeignImportResult>('import_foreign_instances', { request });
 
-export type ModpackFormat = 'modrinth' | 'curseforge' | 'hmcl' | 'mcbbs' | 'atlauncher' | 'ftb';
+export type ModpackFormat =
+	| 'modrinth'
+	| 'curseforge'
+	| 'hmcl'
+	| 'mcbbs'
+	| 'multimc'
+	| 'atlauncher'
+	| 'ftb';
 
 export interface ModpackPreview {
 	format: ModpackFormat;

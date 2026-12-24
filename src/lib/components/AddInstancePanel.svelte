@@ -58,6 +58,7 @@
 		curseforge: 'CurseForge',
 		hmcl: 'HMCL',
 		mcbbs: 'HMCL (MCBBS)',
+		multimc: 'MultiMC / Prism',
 		atlauncher: 'ATLauncher',
 		ftb: 'FTB'
 	};

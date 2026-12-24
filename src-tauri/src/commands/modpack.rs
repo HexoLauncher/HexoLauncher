@@ -29,8 +29,32 @@ pub enum PackFormat {
     CurseForge,
     Hmcl,
     Mcbbs,
+    MultiMc,
     AtLauncher,
     Ftb,
+}
+
+impl From<ModpackFormat> for PackFormat {
+    fn from(format: ModpackFormat) -> Self {
+        match format {
+            ModpackFormat::Modrinth => Self::Modrinth,
+            ModpackFormat::CurseForge => Self::CurseForge,
+            ModpackFormat::Hmcl => Self::Hmcl,
+            ModpackFormat::Mcbbs => Self::Mcbbs,
+            ModpackFormat::MultiMc => Self::MultiMc,
+        }
+    }
+}
+
+fn local_format(format: PackFormat) -> Option<ModpackFormat> {
+    match format {
+        PackFormat::Modrinth => Some(ModpackFormat::Modrinth),
+        PackFormat::CurseForge => Some(ModpackFormat::CurseForge),
+        PackFormat::Hmcl => Some(ModpackFormat::Hmcl),
+        PackFormat::Mcbbs => Some(ModpackFormat::Mcbbs),
+        PackFormat::MultiMc => Some(ModpackFormat::MultiMc),
+        PackFormat::AtLauncher | PackFormat::Ftb => None,
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -159,12 +183,8 @@ async fn identify_local_pack(
     preview: &ModpackPreview,
     curseforge: Option<&CurseForgeClient>,
 ) -> ModpackSource {
-    let format = match preview.format {
-        PackFormat::Modrinth => ModpackFormat::Modrinth,
-        PackFormat::CurseForge => ModpackFormat::CurseForge,
-        PackFormat::Hmcl => ModpackFormat::Hmcl,
-        PackFormat::Mcbbs => ModpackFormat::Mcbbs,
-        _ => unreachable!("a local archive has a local format"),
+    let Some(format) = local_format(preview.format) else {
+        unreachable!("a local archive has a local format");
     };
     identify_modpack(path, format, curseforge)
         .await
@@ -213,14 +233,8 @@ async fn read_pack_file(path: &Path) -> CmdResult<ModpackPreview> {
             }
             other => other.into(),
         })?;
-    let format = match preview.format {
-        ModpackFormat::Modrinth => PackFormat::Modrinth,
-        ModpackFormat::CurseForge => PackFormat::CurseForge,
-        ModpackFormat::Hmcl => PackFormat::Hmcl,
-        ModpackFormat::Mcbbs => PackFormat::Mcbbs,
-    };
     Ok(ModpackPreview::new(
-        format,
+        PackFormat::from(preview.format),
         preview.info,
         preview.file_count,
     ))
@@ -577,9 +591,10 @@ fn folder_of(relative: &Path) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{same_game_version, ModpackPreview, PackFormat};
+    use super::{local_format, same_game_version, ModpackPreview, PackFormat};
     use crate::commands::LoaderKind;
     use crate::store::instance_meta::InstanceMeta;
+    use hexomc_lib::ModpackFormat;
 
     fn meta(mc: &str, loader: LoaderKind, version: &str) -> InstanceMeta {
         InstanceMeta {
@@ -648,5 +663,34 @@ mod tests {
             &forge,
             &preview("1.20.1", LoaderKind::Forge, Some("47.2"))
         ));
+    }
+
+    #[test]
+    fn local_formats_round_trip() {
+        let cases = [
+            (PackFormat::Modrinth, ModpackFormat::Modrinth),
+            (PackFormat::CurseForge, ModpackFormat::CurseForge),
+            (PackFormat::Hmcl, ModpackFormat::Hmcl),
+            (PackFormat::Mcbbs, ModpackFormat::Mcbbs),
+            (PackFormat::MultiMc, ModpackFormat::MultiMc),
+        ];
+
+        for (pack, expected) in cases {
+            let mapped = local_format(pack).expect("local format maps to ModpackFormat");
+            assert_eq!(mapped, expected);
+            assert_eq!(PackFormat::from(mapped), pack);
+            assert_eq!(local_format(PackFormat::from(expected)), local_format(pack));
+        }
+
+        assert_eq!(local_format(PackFormat::AtLauncher), None);
+        assert_eq!(local_format(PackFormat::Ftb), None);
+    }
+
+    #[test]
+    fn multimc_serializes_lowercase() {
+        assert_eq!(
+            serde_json::to_string(&PackFormat::MultiMc).unwrap(),
+            "\"multimc\""
+        );
     }
 }
