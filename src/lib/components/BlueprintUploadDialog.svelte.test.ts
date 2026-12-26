@@ -113,7 +113,7 @@ describe('BlueprintUploadDialog', () => {
 		await vi.waitFor(() => expect(emitDrop).not.toBeNull());
 		expect(isModpackDropSuppressed()).toBe(true);
 
-		const uploadBtn = screen.getByRole('button', { name: m.blueprint_upload() });
+		const uploadBtn = screen.getByRole('button', { name: m.blueprint_upload(), exact: true });
 		await expect.element(uploadBtn).toBeDisabled();
 		await expect.element(uploadBtn).toHaveAttribute('title', m.blueprint_validation_missing_file());
 
@@ -154,7 +154,7 @@ describe('BlueprintUploadDialog', () => {
 		await expect.element(screen.getByText('1 / 10')).toBeVisible();
 
 		// 第一次送出：藍圖成功、截圖失敗 -> 對話框維持開啟並顯示重試與略過
-		await screen.getByRole('button', { name: m.blueprint_upload() }).click();
+		await screen.getByRole('button', { name: m.blueprint_upload(), exact: true }).click();
 		await vi.waitFor(() => expect(blueprintAddImagesMock).toHaveBeenCalledTimes(1));
 		expect(blueprintUploadMock).toHaveBeenCalledTimes(1);
 		expect(onuploaded).not.toHaveBeenCalled();
@@ -226,7 +226,7 @@ describe('BlueprintUploadDialog', () => {
 		await maxSelect.selectOptions('1.20.1');
 
 		const expected = m.blueprint_version_range_invalid({ min: '1.21.4', max: '1.20.1' });
-		const uploadBtn = screen.getByRole('button', { name: m.blueprint_upload() });
+		const uploadBtn = screen.getByRole('button', { name: m.blueprint_upload(), exact: true });
 		await expect.element(uploadBtn).toBeDisabled();
 		await expect.element(uploadBtn).toHaveAttribute('title', expected);
 		await expect.element(screen.getByRole('alert')).toHaveTextContent(expected);
@@ -263,7 +263,7 @@ describe('BlueprintUploadDialog', () => {
 		const fileBtn = screen.getByRole('button', { name: /Barn\.litematic/ });
 		await fileBtn.click();
 
-		const uploadBtn = screen.getByRole('button', { name: m.blueprint_upload() });
+		const uploadBtn = screen.getByRole('button', { name: m.blueprint_upload(), exact: true });
 		await expect.element(fileBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(uploadBtn).toBeEnabled();
 
@@ -341,7 +341,7 @@ describe('BlueprintUploadDialog', () => {
 		dispatchDrop({ type: 'drop', paths: ['C:\\Shots\\late.png'] });
 		await vi.waitFor(() => expect(resolveLateRead).toBeTypeOf('function'));
 
-		await screen2.getByRole('button', { name: m.blueprint_upload() }).click();
+		await screen2.getByRole('button', { name: m.blueprint_upload(), exact: true }).click();
 		resolveLateRead('data:image/png;base64,late');
 		await new Promise((r) => setTimeout(r, 10));
 
