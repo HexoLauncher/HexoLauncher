@@ -2,7 +2,7 @@
 	"$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
 	"productName": "nolauncher",
 	"mainBinaryName": "nolauncher",
-	"version": "0.1.6",
+	"version": "0.1.7",
 	"identifier": "io.github.nolauncher.launcher",
 	"build": {
 		"beforeBuildCommand": "pnpm run build",
@@ -48,7 +48,7 @@
 		],
 		"windows": {
 			"wix": {
-				"version": "0.1.2.1"
+				"version": "0.1.7.0"
 			},
 			"certificateThumbprint": null,
 			"digestAlgorithm": "sha256",
