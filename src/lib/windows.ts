@@ -62,8 +62,8 @@ export const windowSpecs = {
 	about: (): WindowSpec => ({
 		path: '/about',
 		title: m.window_about(),
-		width: 460,
-		height: 400
+		width: 500,
+		height: 470
 	}),
 	replayEditor: (recordingPath?: string): WindowSpec => ({
 		path: recordingPath ? `/replay-editor?ref=${encodeRef(recordingPath)}` : '/replay-editor',
