@@ -148,7 +148,7 @@
 			<MenuItem
 				checked={item.selected}
 				shortcut={item.kind === 'microsoft'
-					? item.expired
+					? item.needsRelogin
 						? m.account_needs_relogin()
 						: m.account_microsoft()
 					: m.account_offline()}

@@ -84,7 +84,12 @@
 	}
 </script>
 
-<Dialog title={m.blueprint_edit_title({ name: blueprint.name })} width="600px" onclose={() => !busy && onclose()}>
+<Dialog
+	title={m.blueprint_edit_title({ name: blueprint.name })}
+	width="600px"
+	canclose={() => !busy}
+	{onclose}
+>
 	<div class="flex flex-col overflow-y-auto px-5 py-4.5">
 		<BlueprintFields
 			bind:this={fields}
@@ -93,6 +98,7 @@
 			bind:tags
 			bind:mcVersionMin
 			bind:mcVersionMax
+			disabled={!!busy}
 		/>
 
 		<Field label={m.blueprint_screenshots()} class="items-start!">
@@ -151,7 +157,13 @@
 		{#if busy}
 			<span class="mr-auto flex items-center gap-2 text-muted"><Spinner />{busy}</span>
 		{/if}
-		<Button variant="primary" disabled={!!busy || !name.trim()} onclick={save}>{m.common_save()}</Button>
+		<Button
+			variant="primary"
+			disabled={!!busy || !name.trim() || !!fields?.versionError()}
+			onclick={save}
+		>
+			{m.common_save()}
+		</Button>
 		<Button disabled={!!busy} onclick={onclose}>{m.common_cancel()}</Button>
 	{/snippet}
 </Dialog>

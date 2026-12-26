@@ -158,6 +158,7 @@ export interface AccountView {
 
 	expiresAt: number;
 	expired: boolean;
+	needsRelogin: boolean;
 	selected: boolean;
 }
 
@@ -1175,6 +1176,8 @@ export const blueprintUpdate = (id: string, patch: BlueprintPatch) =>
 export const blueprintDelete = (id: string) => invoke<void>('blueprint_delete', { id });
 
 export const blueprintRerender = (id: string) => invoke<Blueprint>('blueprint_rerender', { id });
+
+export const blueprintReadImage = (path: string) => invoke<string>('blueprint_read_image', { path });
 
 export const blueprintAddImages = (id: string, paths: string[]) =>
 	invoke<Blueprint>('blueprint_add_images', { id, paths });

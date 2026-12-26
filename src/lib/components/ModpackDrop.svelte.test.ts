@@ -12,6 +12,7 @@ vi.mock('$lib/api', () => ({
 	onFileDrop: onFileDropMock
 }));
 
+import { suppressModpackDrop } from '$lib/modpackDrop';
 import ModpackDrop from './ModpackDrop.svelte';
 
 describe('ModpackDrop', () => {
@@ -119,5 +120,27 @@ describe('ModpackDrop', () => {
 		screen.unmount();
 		resolveSub(unlistenMock);
 		await vi.waitFor(() => expect(unlistenMock).toHaveBeenCalledTimes(1));
+	});
+
+	it('stays quiet while modpack drop is suppressed', async () => {
+		const onpack = vi.fn();
+		const onreject = vi.fn();
+		const screen = render(ModpackDrop, { onpack, onreject });
+
+		await vi.waitFor(() => expect(emitEvent).not.toBeNull());
+
+		const release = suppressModpackDrop();
+		try {
+			dispatch({ type: 'enter', paths: ['C:\\Downloads\\Pack.mrpack'] });
+			expect(screen.getByRole('status').query()).toBeNull();
+			dispatch({ type: 'drop', paths: ['C:\\Downloads\\Pack.mrpack'] });
+			expect(onpack).not.toHaveBeenCalled();
+			expect(onreject).not.toHaveBeenCalled();
+		} finally {
+			release();
+		}
+
+		dispatch({ type: 'drop', paths: ['C:\\Downloads\\Pack.mrpack'] });
+		expect(onpack).toHaveBeenCalledTimes(1);
 	});
 });

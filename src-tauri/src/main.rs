@@ -167,6 +167,7 @@ fn main() {
             commands::blueprint::blueprint_update,
             commands::blueprint::blueprint_delete,
             commands::blueprint::blueprint_rerender,
+            commands::blueprint::blueprint_read_image,
             commands::blueprint::blueprint_add_images,
             commands::blueprint::blueprint_delete_image,
             commands::blueprint::blueprint_set_cover,

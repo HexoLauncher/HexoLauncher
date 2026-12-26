@@ -309,6 +309,8 @@
 			report(label);
 		} catch (e) {
 			report(m.settings_status_action_failed({ action: label, message: api.errorMessage(e) }));
+			// 失敗時可能已標記需重新登入，重讀一次帳號清單以更新畫面。
+			api.listAccounts().then(onAccounts).catch(() => {});
 		}
 	}
 
@@ -787,7 +789,7 @@
 								<th style="width:44px"></th>
 								<th style="width:40%">{m.settings_account_name()}</th>
 								<th>{m.settings_account_type()}</th>
-								<th style="width:110px">{m.settings_account_status()}</th>
+								<th style="width:155px">{m.settings_account_status()}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -799,12 +801,16 @@
 									<td><PlayerHead account={item} size={20} /></td>
 									<td>{item.playerName}</td>
 									<td class="text-muted">{item.kind === 'microsoft' ? m.account_microsoft() : m.account_offline()}</td>
-									<td class="text-muted">
-										{item.selected
-											? m.settings_account_in_use()
-											: item.expired
-												? m.account_needs_relogin()
-												: m.settings_account_signed_in()}
+									<td class={item.needsRelogin ? 'text-danger' : 'text-muted'}>
+										{#if item.selected && item.needsRelogin}
+											{m.settings_account_in_use()} · {m.account_needs_relogin()}
+										{:else if item.needsRelogin}
+											{m.account_needs_relogin()}
+										{:else if item.selected}
+											{m.settings_account_in_use()}
+										{:else}
+											{m.settings_account_signed_in()}
+										{/if}
 									</td>
 								</tr>
 							{/each}

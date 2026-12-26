@@ -28,7 +28,15 @@
 
 	const tab = $derived(pages.some((p) => p.id === page.params.tab) ? page.params.tab! : 'browse');
 	const account = $derived(selectedAccount());
-	const user = $derived(hub.session?.user ?? null);
+	const sessionMatchesAccount = $derived(
+		!account || hub.session?.account?.id === account.id
+	);
+	const user = $derived(sessionMatchesAccount ? (hub.session?.user ?? null) : null);
+	const sessionLoading = $derived(hub.checkingSession || (!hub.session && !hub.offline));
+	const onlineAccount = $derived(
+		sessionMatchesAccount ? !!hub.session?.account?.online : account?.kind === 'microsoft'
+	);
+	const hasAccount = $derived(sessionMatchesAccount ? !!hub.session?.account : !!account);
 
 	let upload = $state<{ path: string; mcVersion: string } | null>(null);
 
@@ -118,13 +126,18 @@
 				{#if user}
 					<span class="truncate">{m.blueprint_signed_in_as({ name: user.username })}</span>
 					<Button icon="logout" onclick={logout}>{m.blueprint_sign_out()}</Button>
-				{:else if hub.session?.account?.online}
+				{:else if sessionLoading}
+					<span class="flex items-center gap-1.5 truncate" role="status">
+						<Spinner size={14} />
+						{m.blueprint_checking_session()}
+					</span>
+				{:else if onlineAccount}
 					<span class="truncate">{m.blueprint_not_signed_in()}</span>
 					<Button icon="login" disabled={hub.signingIn} onclick={() => login()}>
 						{#if hub.signingIn}<Spinner />{/if}
 						{m.blueprint_sign_in()}
 					</Button>
-				{:else if hub.session?.account}
+				{:else if hasAccount}
 					<span class="truncate" title={m.blueprint_offline_account_hint()}>
 						{m.blueprint_offline_account()}
 					</span>
@@ -199,6 +212,10 @@
 				{#key `${activity}:${refreshKey}`}
 					<BlueprintBrowser {activity} />
 				{/key}
+			{:else if sessionLoading}
+				<div class="grid flex-1 place-items-center text-muted">
+					<span class="flex items-center gap-2"><Spinner size={16} />{m.blueprint_checking_session()}</span>
+				</div>
 			{:else}
 				<div class="grid flex-1 place-items-center text-center text-muted">
 					<div class="flex flex-col items-center gap-3">
@@ -212,16 +229,22 @@
 				</div>
 			{/if}
 		{:else if tab === 'mine' && !user}
-			<div class="grid flex-1 place-items-center text-center text-muted">
-				<div class="flex flex-col items-center gap-3">
-					<p>{m.blueprint_mine_sign_in()}</p>
-					{#if hub.session?.account?.online}
-						<Button variant="primary" icon="login" disabled={hub.signingIn} onclick={() => login()}>
-							{m.blueprint_sign_in()}
-						</Button>
-					{/if}
+			{#if sessionLoading}
+				<div class="grid flex-1 place-items-center text-muted">
+					<span class="flex items-center gap-2"><Spinner size={16} />{m.blueprint_checking_session()}</span>
 				</div>
-			</div>
+			{:else}
+				<div class="grid flex-1 place-items-center text-center text-muted">
+					<div class="flex flex-col items-center gap-3">
+						<p>{m.blueprint_mine_sign_in()}</p>
+						{#if hub.session?.account?.online}
+							<Button variant="primary" icon="login" disabled={hub.signingIn} onclick={() => login()}>
+								{m.blueprint_sign_in()}
+							</Button>
+						{/if}
+					</div>
+				</div>
+			{/if}
 		{:else}
 			{#key `${tab}:${refreshKey}:${hub.groupFilter?.id ?? ''}`}
 				<BlueprintBrowser owner={tab === 'mine' ? (user?.uuid ?? null) : null} />
@@ -243,11 +266,10 @@
 		initialPath={upload.path}
 		initialVersion={upload.mcVersion}
 		onclose={() => (upload = null)}
-		onuploaded={(bp, warning) => {
+		onuploaded={(bp) => {
 			upload = null;
 			refreshKey++;
-			if (warning) reportError(m.blueprint_error_images(), warning);
-			else report(m.blueprint_status_uploaded({ name: bp.name }));
+			report(m.blueprint_status_uploaded({ name: bp.name }));
 			if (tab !== 'mine') navigate('/blueprints/mine');
 		}}
 	/>

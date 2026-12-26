@@ -3,7 +3,12 @@
 	import Icon from '$lib/ui/Icon.svelte';
 	import * as api from '$lib/api';
 	import type { FileDropEvent } from '$lib/api';
-	import { classifyDrop, dropFileName, type DropClassification } from '$lib/modpackDrop';
+	import {
+		classifyDrop,
+		dropFileName,
+		isModpackDropSuppressed,
+		type DropClassification
+	} from '$lib/modpackDrop';
 	import { m } from '$lib/paraglide/messages.js';
 
 	let {
@@ -17,6 +22,10 @@
 	let overlay = $state<DropClassification | null>(null);
 
 	function handleEvent(event: FileDropEvent) {
+		if (isModpackDropSuppressed()) {
+			overlay = null;
+			return;
+		}
 		switch (event.type) {
 			case 'enter':
 				if (event.paths.length === 0) return;

@@ -19,3 +19,20 @@ export function dropFileName(path: string): string {
 	const parts = path.split(/[/\\]/);
 	return parts[parts.length - 1] || path;
 }
+
+let suppressed = 0;
+
+export function isModpackDropSuppressed(): boolean {
+	return suppressed > 0;
+}
+
+/** 暫停全域模組包拖放（例如藍圖上傳對話框開啟中），回傳還原函式。 */
+export function suppressModpackDrop(): () => void {
+	suppressed++;
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		suppressed = Math.max(0, suppressed - 1);
+	};
+}

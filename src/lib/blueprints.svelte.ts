@@ -8,6 +8,8 @@ export const hub = $state({
 	tags: [] as BlueprintTag[],
 	/** 連不上藍圖庫時的訊息。 */
 	offline: '',
+	/** 正在檢查或靜默續期藍圖庫登入狀態。 */
+	checkingSession: false,
 	signingIn: false,
 	groupKinds: [] as BlueprintTag[],
 	/** 未讀通知數量。 */
@@ -20,11 +22,14 @@ let sessionSeq = 0;
 
 export async function refreshSession() {
 	const seq = ++sessionSeq;
+	hub.checkingSession = true;
 	try {
 		const session = await api.blueprintSession();
 		if (seq === sessionSeq) hub.session = session;
 	} catch (e) {
 		if (seq === sessionSeq) hub.offline = api.errorMessage(e);
+	} finally {
+		if (seq === sessionSeq) hub.checkingSession = false;
 	}
 }
 
@@ -45,6 +50,7 @@ export async function signIn(termsVersion?: string): Promise<boolean> {
 	hub.signingIn = true;
 	try {
 		const seq = ++sessionSeq;
+		hub.checkingSession = false;
 		let session: api.BlueprintSession;
 		try {
 			session = await api.blueprintLogin(termsVersion);
@@ -65,6 +71,7 @@ export async function signIn(termsVersion?: string): Promise<boolean> {
 
 export async function signOut() {
 	const seq = ++sessionSeq;
+	hub.checkingSession = false;
 	const session = await api.blueprintLogout();
 	if (seq === sessionSeq) hub.session = session;
 }
